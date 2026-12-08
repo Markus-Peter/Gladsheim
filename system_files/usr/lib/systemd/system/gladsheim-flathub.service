@@ -1,0 +1,13 @@
+[Unit]
+Description=Gladsheim: Flathub as Flatpak source + the spin's Flatpaks
+Documentation=file:///usr/libexec/gladsheim-flathub
+Wants=network-online.target
+After=network-online.target flatpak-add-fedora-repos.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/gladsheim-flathub
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target

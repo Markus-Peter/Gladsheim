@@ -1,0 +1,141 @@
+#!/usr/bin/bash
+# System files, /opt relocation, login screen, services, signing policy,
+# os-release, cleanup. Parts taken over from Valhalla-COSMIC's 60-system.sh.
+set -euxo pipefail
+
+# --- Copy system_files into the image ---------------------------------------
+cp -a "${CTX}/system_files/." /
+chmod +x /usr/libexec/gladsheim-*
+
+# The spin's lists for the first-boot / first-login helpers
+install -Dm644 "${LISTS}/flatpak.txt"     /usr/share/gladsheim/flatpaks.txt
+install -Dm644 "${LISTS}/first-login.txt" /usr/share/gladsheim/first-login.txt
+install -Dm644 "${LISTS}/spin.env"        /usr/share/gladsheim/spin.env
+
+# --- /opt → /usr/lib/opt ----------------------------------------------------
+# On atomic systems /opt -> /var/opt, and /var is NOT updated by image updates.
+# Move everything RPMs put there into /usr and link it back at boot.
+if [[ -d /var/opt ]] && [[ -n "$(ls -A /var/opt)" ]]; then
+    mkdir -p /usr/lib/opt
+    echo "d /var/opt 0755 root root -" > /usr/lib/tmpfiles.d/gladsheim-opt.conf
+    for dir in /var/opt/*; do
+        name=$(basename "${dir}")
+        mv "${dir}" "/usr/lib/opt/${name}"
+        echo "L+ /var/opt/${name} - - - - /usr/lib/opt/${name}" >> /usr/lib/tmpfiles.d/gladsheim-opt.conf
+    done
+    cat /usr/lib/tmpfiles.d/gladsheim-opt.conf
+    # SELinux: label /usr/lib/opt like /opt, or services there may not start
+    # (Valhalla: TCC's tccd failed with "denied { entrypoint }" as lib_t)
+    dnf5 -y install --setopt=install_weak_deps=False policycoreutils-python-utils
+    semanage fcontext -a -e /opt /usr/lib/opt
+fi
+
+# --- TUXEDO services ----------------------------------------------------------
+if [[ ${HARDWARE} == tuxedo ]]; then
+    TCCD=/usr/lib/opt/tuxedo-control-center/resources/dist/tuxedo-control-center/data/service/tccd
+    LABEL=$(matchpathcon -n "${TCCD}")
+    echo "tccd will be labelled: ${LABEL}"
+    if [[ "${LABEL}" == *":lib_t:"* ]]; then
+        echo "::error::tccd would still be labelled lib_t – TCC service would not start"
+        exit 1
+    fi
+    # TCC lives in /usr/lib/opt now, so rpm-ostree can't match it to its
+    # package when rechunking; give it a layer of its own
+    bash "${CTX}/build_files/component.sh" tuxedo-control-center /usr/lib/opt/tuxedo-control-center
+    systemctl enable tccd.service tccd-sleep.service
+fi
+
+# --- Login screen -----------------------------------------------------------
+# Fedora enables the display manager at install time, not in the image.
+# Systems that arrive via `bootc switch` (e.g. from Valhalla COSMIC with its
+# greeter) would otherwise boot to a text console.
+bash "${CTX}/build_files/check-desktop.sh"
+systemctl enable --force sddm.service
+systemctl set-default graphical.target
+ls -l /etc/systemd/system/display-manager.service
+DM=$(readlink /etc/systemd/system/display-manager.service)
+[[ ${DM} == *sddm.service ]] || { echo "::error::display manager is ${DM}, not SDDM"; exit 1; }
+
+# --- Language and keyboard ----------------------------------------------------
+# English system language, German keyboard everywhere: console and disk
+# password prompt (vconsole.conf), login screen (X11 config), new KDE users.
+# Machines that already have their own (installer, localectl) keep it – /etc
+# changes made on the machine win over the image's defaults.
+echo 'LANG=en_US.UTF-8' > /etc/locale.conf
+printf 'KEYMAP=de\nXKBLAYOUT=de\n' > /etc/vconsole.conf
+mkdir -p /etc/X11/xorg.conf.d
+cat > /etc/X11/xorg.conf.d/00-keyboard.conf <<'EOF'
+# Gladsheim default: German keyboard. Changed by Anaconda / localectl as usual.
+Section "InputClass"
+        Identifier "system-keyboard"
+        MatchIsKeyboard "on"
+        Option "XkbLayout" "de"
+EndSection
+EOF
+
+# --- Services ---------------------------------------------------------------
+# Flathub (unfiltered, full codecs) instead of Fedora's remote, plus the
+# spin's Flatpaks; runs at boot until it has succeeded for the current list
+systemctl enable gladsheim-flathub.service
+if [[ -f /usr/lib/systemd/system/flatpak-add-fedora-repos.service ]]; then
+    systemctl mask flatpak-add-fedora-repos.service
+fi
+# Per-user setup at login (Claude Code CLI, …) for every user
+systemctl --global enable gladsheim-user-setup.service
+# Automatic updates: download + stage in the background, applied on the next
+# reboot you choose (never reboots on its own)
+if [[ -f /etc/rpm-ostreed.conf ]] && grep -qE '^#?AutomaticUpdatePolicy=' /etc/rpm-ostreed.conf; then
+    sed -i -E 's/^#?AutomaticUpdatePolicy=.*/AutomaticUpdatePolicy=stage/' /etc/rpm-ostreed.conf
+else
+    printf '[Daemon]\nAutomaticUpdatePolicy=stage\n' > /etc/rpm-ostreed.conf
+fi
+systemctl enable rpm-ostreed-automatic.timer
+
+# --- Image signature policy -------------------------------------------------
+IMAGE_VENDOR=${IMAGE_VENDOR,,}   # registry paths are lowercase
+if [[ -f "${CTX}/cosign.pub" ]]; then
+    install -Dm644 "${CTX}/cosign.pub" "/etc/pki/containers/${IMAGE_NAME}.pub"
+    cat > "/etc/containers/registries.d/${IMAGE_NAME}.yaml" <<EOF
+docker:
+  ghcr.io/${IMAGE_VENDOR}/${IMAGE_NAME}:
+    use-sigstore-attachments: true
+EOF
+    POLICY=/etc/containers/policy.json
+    command -v jq >/dev/null || dnf5 -y install --setopt=install_weak_deps=False jq
+    if [[ ! -f "${POLICY}" ]]; then
+        if [[ -f /usr/share/containers/policy.json ]]; then
+            cp /usr/share/containers/policy.json "${POLICY}"
+        else
+            echo '{"default":[{"type":"insecureAcceptAnything"}],"transports":{"docker":{}}}' > "${POLICY}"
+        fi
+    fi
+    jq --arg img "ghcr.io/${IMAGE_VENDOR}/${IMAGE_NAME}" \
+       --arg key "/etc/pki/containers/${IMAGE_NAME}.pub" \
+       '.transports.docker[$img] = [{"type":"sigstoreSigned","keyPath":$key,"signedIdentity":{"type":"matchRepository"}}]' \
+       "${POLICY}" > /tmp/policy.json
+    mv /tmp/policy.json "${POLICY}"
+fi
+
+# --- os-release ---------------------------------------------------------------
+# PRETTY_NAME leads with Gladsheim and says what it is based on (Fedora's
+# trademark guidelines allow "based on Fedora"). NAME and ID stay fedora:
+# dnf, bootc and the package repos rely on them.
+# Still to do before going public: swap fedora-logos for generic-logos.
+echo "os-release from the base image:"; cat /usr/lib/os-release
+sed -i -E \
+    -e "s/^VARIANT=.*/VARIANT=\"Gladsheim\"/" \
+    -e "s/^VARIANT_ID=.*/VARIANT_ID=${IMAGE_NAME}/" \
+    -e 's/^PRETTY_NAME="Fedora Linux ([^ ]+) \([^)]*\)"/PRETTY_NAME="Gladsheim \1 (based on Fedora)"/' \
+    -e 's/^(VERSION="[^(]*)\([^)]*\)"/\1(Gladsheim)"/' \
+    -e 's#^HOME_URL=.*#HOME_URL="https://github.com/Markus-Peter/Gladsheim"#' \
+    -e 's#^DOCUMENTATION_URL=.*#DOCUMENTATION_URL="https://github.com/Markus-Peter/Gladsheim"#' \
+    -e 's#^BUG_REPORT_URL=.*#BUG_REPORT_URL="https://github.com/Markus-Peter/Gladsheim/issues"#' \
+    /usr/lib/os-release
+cat /usr/lib/os-release
+grep -q '^PRETTY_NAME="Gladsheim .* (based on Fedora)"$' /usr/lib/os-release
+grep -q '^ID=fedora$' /usr/lib/os-release
+
+# --- Cleanup ----------------------------------------------------------------
+bash "${CTX}/build_files/check-desktop.sh"
+dnf5 clean all
+rm -rf /var/log/dnf5* /var/lib/dnf /tmp/* || true

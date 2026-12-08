@@ -1,0 +1,11 @@
+[Unit]
+Description=Gladsheim: per-user setup at login (Claude Code CLI, …)
+Documentation=file:///usr/libexec/gladsheim-user-setup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/gladsheim-user-setup
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=default.target

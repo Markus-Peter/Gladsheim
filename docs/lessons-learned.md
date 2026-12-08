@@ -1,0 +1,226 @@
+# Lessons learned – from the Valhalla builds
+
+Everything the four earlier image repos found out the hard way, so Gladsheim
+doesn't have to find it again. Collected 2026-12-08 from the commit history and
+notes of:
+
+| Repo | Desktop | Commits |
+|---|---|---|
+| Markus-Peter/Valhalla-COSMIC | COSMIC, TUXEDO | 28 |
+| Markus-Peter/Valhalla-Minimal | COSMIC, guest/browsing | 13 |
+| Markus-Peter/Valhalla-COSMIC-ASUS-ROG | COSMIC, ROG + NVIDIA | 6 |
+| Markus-Peter/Valhalla-Hyprland-Tuxedo | Hyprland + Omarchy, TUXEDO | 47 |
+
+Status markers: **[in Gladsheim]** already applied here · **[later]** applies
+when that part is added · **[open]** found but never fixed.
+Desktop-only lessons (COSMIC themes, Omarchy scripts) are at the end, shortened.
+
+Not taken over on purpose: the icon sets, cursors and wallpapers – Gladsheim
+starts its look from scratch. Only the colours of the palettes are kept (Claude
+project doc `claude/palettes-from-valhalla.md`).
+
+---
+
+## 1. Build pipeline
+
+- **Rechunk after building** (`rpm-ostree compose build-chunked-oci --bootc
+  --format-version=2`, run from the built image itself, with root Podman). Updates
+  then download only changed layers. Files no package owns (compiled kernel
+  modules, `/usr/lib/opt/*`) get their own layer through a `user.component`
+  xattr (`build_files/component.sh`). **[in Gladsheim]**
+- **Never publish unsigned.** The image installs a policy that trusts only signed
+  versions of itself; one unsigned push made installed Minimal systems reject
+  every later update. The CI now refuses to build without the signing secret and
+  checks it matches `cosign.pub`. **[in Gladsheim]**
+- **Signing policy details:** registry paths are lowercase (`${IMAGE_VENDOR,,}`);
+  create `/etc/containers/policy.json` from `/usr/share/containers/policy.json`
+  before adding the rule. **[in Gladsheim]**
+- **A push cancels a running build** (concurrency group). Batch related fixes
+  into one push; staged-only commits use `[skip ci]`. Never push while a build is
+  running (Markus's rule).
+- Builds take ~16 min (Hyprland with stage 2 longer). Ask Markus before starting
+  one; diagnose with quick checks first. Cancel only after more than 5 failed
+  attempts, then decide together.
+- **Resolve package sets in a Fedora container first** (`podman run
+  fedora:45 dnf5 install --assumeno …`) – catches renamed packages in seconds
+  instead of a failed 16-minute build.
+- **Pin downloads with a checksum** (`versions.env`: version + sha256, bump
+  both together). No `releases/latest`, no branch names. Exception: Claude
+  Desktop (new release every few days) – latest, and a failure only warns.
+  Markus wants few outside dependencies. **[in Gladsheim]** for Claude Desktop
+- **Fail loudly, never ship silently broken.** Valhalla Minimal shipped without
+  any of its themes because the theme step only warned. Anything the image is
+  supposed to contain is checked at the end of its step and fails the build.
+
+## 2. Packages and dnf
+
+- **Never `--allowerasing` on swaps.** A mesa freeworld swap with it erased
+  ~130 packages (the whole COSMIC desktop, the greeter, Firefox). Swap without
+  it so a conflict fails the build. **[later]** (codecs)
+- **Desktop guard:** `check-desktop.sh` after every risky step fails the build if
+  a core desktop package disappeared. **[in Gladsheim]** (KDE list)
+- Since Fedora 44 VA-API lives in `mesa-dri-drivers`; RPM Fusion's
+  `mesa-va-drivers-freeworld` conflicts – make it best-effort. **[later]**
+- `tuned-ppd` is in the base and serves the power-profiles D-Bus API;
+  `power-profiles-daemon` conflicts with it. Keep `tuned-ppd`.
+- **ROCm:** Fedora 45's `llama-cpp` pulls in 20 ROCm packages (4.8 GiB). Use
+  upstream's Vulkan build (pinned + sha256) and fail the build if any ROCm
+  package gets in. **[later]**
+- `install_weak_deps=False` everywhere – but then explicitly install what a
+  feature only *recommends* (see ISO: libblockdev plugins; neovim pulled Node.js
+  via tree-sitter-cli with weak deps on). **[in Gladsheim]**
+- **Third-party repos lag behind new Fedora releases** (TUXEDO, Docker): use the
+  newest release ≤ ours that exists. **[in Gladsheim]** (TUXEDO)
+- Docker CE creates its group in `%pre`, which never reaches `/etc/group` on an
+  image system → `docker.socket` failed at boot. Ship a `sysusers.d` entry.
+  **[later]**
+- VS Code as RPM (Microsoft repo), not Flatpak: the Flatpak's terminal and
+  extensions can't see host tools. Its desktop file is
+  `com.microsoft.VSCode.desktop` now, not `code.desktop`. **[later]**
+- Steam as native RPM (RPM Fusion nonfree) with 32-bit Mesa, GameMode,
+  MangoHud – on all builds (decision 2026-12-07). **[later]**
+- Dropped on purpose: ydotool (root service that can type into any window),
+  Handy.
+
+## 3. Kernel modules
+
+- **TUXEDO drivers:** the RPM ships only DKMS source. Compile at image build
+  time for the image's kernel (not `uname -r`), install `tuxedo-drivers` with
+  `tsflags=noscripts`, check `tuxedo_keyboard` and `tuxedo_io` exist, remove the
+  headers with `rpm -e --nodeps` (a plain `dnf remove` also removes the drivers),
+  disable `dkms.service`, delete `/var/lib/dkms`. **[in Gladsheim]**
+- **Never let the build pull a newer kernel.** dkms recommends
+  `kernel-devel-matched`, which upgraded the image kernel and broke the build.
+  Exclude `kernel*`, no weak deps, and install `kernel-devel(-matched)` for
+  exactly the image kernel – from Koji once the repos have moved on.
+  **[in Gladsheim]**
+- **NVIDIA (ROG):** never install `akmod-nvidia` (its scriptlet builds as root,
+  akmods refuses, dnf5 aborts). Extract the kmod source RPM and `rpmbuild` it for
+  the image kernel; install it together with the driver so it satisfies
+  `nvidia-kmod`. 32-bit NVIDIA libraries in the same transaction, fail if their
+  version differs. Needs `rpm-build`. Secure Boot: MOK certificate for module
+  signing. nouveau kept out of the initramfs. `prime-run` for the dGPU.
+  **[later]** (ROG spin)
+
+## 4. System integration
+
+- **`/opt` is `/var/opt` on atomic systems** and `/var` isn't updated by image
+  updates. Move RPM content to `/usr/lib/opt` and link it back with tmpfiles.
+  **[in Gladsheim]**
+- **SELinux:** files in `/usr/lib/opt` get `lib_t`, and systemd refuses to start
+  services from them (`tccd`: `denied { entrypoint }`). `semanage fcontext -a -e
+  /opt /usr/lib/opt`, and fail the build if `tccd` would still be `lib_t`.
+  **[in Gladsheim]**
+- TCC needs `xrandr`. **[in Gladsheim]** (app note, TUXEDO spins)
+- **Display manager:** Fedora enables it at install time, not in the image.
+  Systems arriving via `bootc switch` from another image booted to a text
+  console. Enable it in the image and fail if `display-manager.service` isn't the
+  right one. **[in Gladsheim]** (SDDM)
+- **Flatpaks:** Fedora's remote builds without H.264/H.265 (VLC: "Codec not
+  supported"). Flathub unfiltered as system remote, reinstall Fedora-remote apps
+  from Flathub, switch Fedora's remotes off, mask `flatpak-add-fedora-repos`.
+  **[in Gladsheim]**
+- **Automatic updates:** `AutomaticUpdatePolicy=stage` +
+  `rpm-ostreed-automatic.timer` – download in the background, applied at the next
+  reboot you choose. **[in Gladsheim]**
+- **Users that arrive via `bootc switch` never get `/etc/skel`.** Seed user
+  config at login, never overwriting. **[later]** (KDE shell defaults)
+- **German keyboard:** `/etc/vconsole.conf` (`KEYMAP=de`, `XKBLAYOUT=de`) for
+  console and disk prompt, X11 `00-keyboard.conf` for the login screen,
+  `LANG=en_US.UTF-8`. Machines with their own setting keep it. **[in Gladsheim]**
+- Nautilus previews need thumbnailers: `glycin-thumbnailer` (images), `papers`
+  (PDF), video; the build checked one exists for PNG, PDF, MP4. **[later]**
+- Firewall: firewalld (not ufw); port 22 closed by default. **[later]**
+
+## 5. Branding and trademarks
+
+- Fedora's trademark guidelines: a derived system uses `generic-logos` instead
+  of `fedora-logos` and may say "based on Fedora", not present itself as Fedora.
+  `dnf swap fedora-logos generic-logos`, then run the desktop guard.
+  **[later – before going public]**
+- `os-release`: change `PRETTY_NAME`, `VERSION`, `VARIANT`, URLs; **keep
+  `NAME` and `ID=fedora`** (dnf, bootc and repos rely on them). The build fails if
+  the base's name is still there. **[in Gladsheim]**
+- Credit upstream projects and ship their licences (`/usr/share/licenses`,
+  a CREDITS file), say the project isn't endorsed by them. **[later]**
+
+## 6. Boot look (GRUB and splash)
+
+- `/boot` isn't part of the image: a boot-time service (`valhalla-grub-sync`)
+  writes the GRUB theme + `custom.cfg`, remounting `/boot` rw only when
+  something changed, leaving a foreign `custom.cfg` alone. **[later]**
+- **Fedora's signed GRUB can't read PNG**, and one unreadable image makes GRUB
+  drop the whole theme. Use baseline JPEGs; the build fails on PNG or
+  progressive JPEG. **[later]**
+- **With Secure Boot on, signed GRUB refuses unsigned font files.** Load fonts →
+  normal theme; refused → a fallback theme laid out for GRUB's built-in 8×16 font
+  at 800×600 (ASCII key hints). Tested with shim 16.1-7, grubx64.efi 2.12-83, OVMF
+  Secure Boot on and off. **[later]**
+- GRUB menu timeout: 7 s (Markus's choice, 2026-12-07). **[later]**
+- Plymouth splash with own logo: rebuild the initramfs with the base image's own
+  dracut arguments. **[later]**
+
+## 7. Live ISO and installer
+
+- **Titanoboa needs a live variant** ("container-native ISO contract"): live-boot
+  packages, a live initramfs, `/usr/lib/bootc-image-builder/iso.yaml`, Anaconda.
+  Built in `Containerfile.live` `FROM` the published image, only inside the ISO
+  workflow, never pushed – the image the laptop runs stays untouched. **[later]**
+- **UEFI files:** bootc images never write `/boot`, and Fedora keeps the EFI
+  binaries under `/usr` (path varies per release). Unpack `shim-x64`,
+  `grub2-efi-x64`, `grub2-efi-x64-cdboot` fully, find `shimx64/grubx64/mmx64/
+  gcdx64.efi` by name, lay out `EFI/BOOT` + `EFI/fedora` in `/boot/efi/EFI`.
+  **[later]**
+- **Anaconda showed no disks:** blivet only recommends its libblockdev plugins;
+  with weak deps off install them explicitly. **[later]**
+- The installer installs the **container image from ghcr.io** (needs internet),
+  not a copy of the live system. Afterwards turn on signature checks:
+  `sudo bootc switch --enforce-container-sigpolicy ghcr.io/markus-peter/<image>:latest`.
+- The live session must not update itself in the background.
+- ISO testing in a VM needs **UEFI firmware** (OVMF).
+- Pull the image into root's Podman storage before Titanoboa runs.
+- ISO as a 35-day Actions artifact, built monthly + on demand. **[later]**
+- **[open] Install aborted near the end (ROG ISO in a VM, 2026-12-07):** the live
+  ISO's `/mnt` is a symlink, which breaks `systemd-tmpfiles` (exit code 73).
+  Planned fix: a real `/mnt` directory in `iso_files/build-live.sh` – needed in
+  every ISO (COSMIC, Minimal, ROG). Never applied in any repo. Full notes in the
+  Claude project doc `iso-build-notes.md` (Hyprland project).
+- **[open] Installer password:** minimum new-user password length 3 – this is an
+  installer (Anaconda) setting, not an image setting.
+- **[open] ISO branding:** no Fedora logo/wordmark in installer, boot menu and
+  splash; Fedora attribution per the trademark guidelines.
+- For a live session that should open the installer: autologin into the live
+  user + an "Install" menu entry that is gone after installing (Hyprland plan).
+- ROG ISO: extra boot entries to test sleep variants.
+
+## 8. Shell-script gotchas
+
+- `set -o pipefail` + `cmd | grep -q` / `| head` → SIGPIPE, exit 141. Write to a
+  file, then grep.
+- `test a && test b` doesn't stop `set -e` when `a` fails – one test per line.
+- `find dir -name 'x-*'` also matches `dir` itself – use exact paths.
+- `cp -n` fails on newer coreutils – use `cp --update=none`.
+- `((n++))` returns failure when `n` was 0 – use `n=$((n + 1))`.
+- SDDM's greeter logs to journald unless stderr is a terminal – run load tests
+  in a pty.
+- Hyprland refuses to start as root – run its checks as an unprivileged user.
+
+## 9. Desktop-specific (for reference)
+
+**COSMIC:** themes generated with COSMIC's own theme code (themegen) at the
+libcosmic revision of the release; Constellations = theme bundles; GNOME apps
+follow COSMIC colours by default; Qt apps via qt6ct; animated Bibata cursors are
+symlinked folders – follow them or the busy frames are missing; keep
+`tuned-ppd` (cosmic-settings needs it).
+
+**Omarchy/Hyprland:** Arch vs Fedora names are *the* typical bug (desktop files,
+commands, `uwsm-app` missing from the COPR uwsm); Quickshell and the titlebar
+plugin must be built against the image's exact Qt/Hyprland; patches to upstream
+files must match exactly once or the build fails; a live health check
+(`valhalla-doctor`, also run as build audit) paid off; Omarchy's first-run
+failed on Arch-only units (OWE) and repeated its welcome at every login; without
+the screensaver binary the desktop froze at idle.
+
+**Ideas worth carrying over to Gladsheim:** a `gladsheim-doctor` (live check +
+build audit), a `CLAUDE.md` for Claude Code running inside the system, a
+`docs/test.md` per release candidate.

@@ -1,0 +1,29 @@
+filters:
+  and:
+    - file.inFolder("apps")
+    - file.ext == "md"
+views:
+  - type: table
+    name: Alle Apps
+    order:
+      - file.name
+      - source
+      - id
+      - edition
+      - hardware
+    sort:
+      - property: file.name
+        direction: ASC
+  - type: table
+    name: tuxedo-mini
+    filters:
+      and:
+        - edition == "mini"
+        - or:
+            - hardware.contains("tuxedo")
+            - hardware.contains("all")
+    order:
+      - file.name
+      - source
+      - id
+      - hardware

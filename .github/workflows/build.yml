@@ -1,0 +1,172 @@
+name: Build Gladsheim
+
+on:
+  push:
+    branches: [main]
+    # Only what changes the image (README, docs, the Obsidian view don't)
+    paths:
+      - Containerfile
+      - cosign.pub
+      - build_files/**
+      - system_files/**
+      - apps/**
+      - spins/**
+      - .github/workflows/build.yml
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "23 3 * * *"   # daily rebuild picks up Fedora + TUXEDO updates
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Seconds: are the app and spin notes valid? Which images do we build?
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check app and spin notes
+        run: python3 -I build_files/apps.py check --root .
+      - name: Software table (job summary)
+        run: |
+          {
+            echo "## Software per spin"
+            echo
+            python3 -I build_files/apps.py table --root .
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Spins to build
+        id: matrix
+        run: echo "matrix=$(python3 -I build_files/apps.py matrix --root .)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.image }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      IMAGE_NAME: ${{ matrix.image }}
+      IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
+    steps:
+      # The image trusts only signed versions of itself (policy from cosign.pub),
+      # so an unsigned push would make installed systems reject every update.
+      # Lesson from Valhalla Minimal: check the key before spending 15 minutes.
+      - name: Signing key present and matching cosign.pub
+        if: github.event_name != 'pull_request'
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          COSIGN_PASSWORD: ""
+        run: |
+          if [ -z "${COSIGN_PRIVATE_KEY}" ]; then
+            echo "::error::Repository secret SIGNING_SECRET is not set – refusing to build an image that could not be signed"
+            exit 1
+          fi
+          echo "key present"
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          large-packages: false
+
+      - uses: actions/checkout@v4
+
+      - name: Install cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@v3
+
+      - name: Signing key matches cosign.pub
+        if: github.event_name != 'pull_request'
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          COSIGN_PASSWORD: ""
+        run: |
+          cosign public-key --key env://COSIGN_PRIVATE_KEY | tr -d '\n' > /tmp/derived.pub
+          tr -d '\n' < cosign.pub > /tmp/repo.pub
+          if ! cmp -s /tmp/derived.pub /tmp/repo.pub; then
+            echo "::error::SIGNING_SECRET does not belong to cosign.pub in the repo"
+            exit 1
+          fi
+
+      - name: Lowercase registry
+        run: echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> "$GITHUB_ENV"
+
+      - name: Tags
+        id: tags
+        run: |
+          DATE=$(date -u +%Y%m%d)
+          echo "tags=latest ${{ matrix.fedora }} ${{ matrix.fedora }}.${DATE}" >> "$GITHUB_OUTPUT"
+
+      # Root Podman, so the rechunk step below can read the image
+      - name: Build image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          umask 077; printf '%s' "${GH_TOKEN}" > "${RUNNER_TEMP}/gh_token"
+          sudo podman build --pull=newer \
+            --secret "id=GITHUB_TOKEN,src=${RUNNER_TEMP}/gh_token" \
+            --build-arg SPIN=${{ matrix.spin }} \
+            --build-arg BASE=${{ matrix.base }} \
+            --build-arg FEDORA_VERSION=${{ matrix.fedora }} \
+            --build-arg IMAGE_VENDOR=${{ github.repository_owner }} \
+            -f Containerfile -t localhost/${IMAGE_NAME}:raw .
+          rm -f "${RUNNER_TEMP}/gh_token"
+
+      # Split the one big build layer into many layers grouped by package, so
+      # updates only download what changed. Files without a package go by their
+      # user.component xattr (TUXEDO drivers, TCC get their own layer).
+      - name: Rechunk
+        run: |
+          RECHUNK=(compose build-chunked-oci --bootc --format-version=2
+                   --from=localhost/${IMAGE_NAME}:raw
+                   --output=containers-storage:localhost/${IMAGE_NAME}:chunked)
+          run_rpmostree() {
+            sudo podman run --rm --privileged \
+              -v /var/lib/containers:/var/lib/containers \
+              --entrypoint /usr/bin/rpm-ostree \
+              localhost/${IMAGE_NAME}:raw "$@"
+          }
+          run_rpmostree "${RECHUNK[@]}" || run_rpmostree experimental "${RECHUNK[@]}"
+          echo "Layers before: $(sudo podman image inspect localhost/${IMAGE_NAME}:raw --format '{{len .RootFS.Layers}}')"
+          echo "Layers after:  $(sudo podman image inspect localhost/${IMAGE_NAME}:chunked --format '{{len .RootFS.Layers}}')"
+          sudo podman image inspect localhost/${IMAGE_NAME}:chunked --format '{{index .Labels "containers.bootc"}}' > /tmp/bootc-label
+          grep -qx 1 /tmp/bootc-label
+          sudo podman rmi localhost/${IMAGE_NAME}:raw
+
+      - name: Push image
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          echo "${GH_TOKEN}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          : > "${RUNNER_TEMP}/digests"
+          for tag in ${TAGS}; do
+            sudo podman push --digestfile "${RUNNER_TEMP}/digest" \
+              localhost/${IMAGE_NAME}:chunked "${IMAGE_REGISTRY}/${IMAGE_NAME}:${tag}"
+            sudo cat "${RUNNER_TEMP}/digest" >> "${RUNNER_TEMP}/digests"; echo >> "${RUNNER_TEMP}/digests"
+          done
+          sort -u "${RUNNER_TEMP}/digests" | sed '/^$/d' > "${RUNNER_TEMP}/digests.unique"
+          cat "${RUNNER_TEMP}/digests.unique"
+
+      - name: Sign image
+        if: github.event_name != 'pull_request'
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          COSIGN_PASSWORD: ""
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | cosign login ghcr.io -u "${{ github.actor }}" --password-stdin
+          while read -r digest; do
+            cosign sign -y --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}@${digest}"
+          done < "${RUNNER_TEMP}/digests.unique"

@@ -1,0 +1,4 @@
+# Obsidian: keep the vault settings local (the .base view is committed)
+.obsidian/
+.trash/
+__pycache__/

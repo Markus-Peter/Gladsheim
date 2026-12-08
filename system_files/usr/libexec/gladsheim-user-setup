@@ -1,0 +1,50 @@
+#!/usr/bin/bash
+# gladsheim-user-setup.service (systemd user unit) – runs at every login and
+# installs what the spin lists in /usr/share/gladsheim/first-login.txt into
+# the user's home, once. Without network it waits up to 2 minutes, then gives
+# up quietly and tries again at the next login.
+#
+# Known entries (apps/*.md with source: first-login):
+#   claude-code   Claude Code CLI, official installer → ~/.local/bin/claude
+set -uo pipefail
+
+LIST=/usr/share/gladsheim/first-login.txt
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/gladsheim
+mkdir -p "${STATE}"
+
+online() { curl -fsS -o /dev/null --max-time 10 https://claude.ai/install.sh; }
+
+notify() {
+    command -v notify-send >/dev/null && notify-send -a Gladsheim "Gladsheim" "$1" || true
+}
+
+install_claude_code() {
+    if [[ -x ${HOME}/.local/bin/claude ]] || command -v claude >/dev/null; then
+        return 0
+    fi
+    curl -fsSL https://claude.ai/install.sh | bash
+}
+
+while read -r item; do
+    [[ -n ${item} ]] || continue
+    [[ -f ${STATE}/${item}.done ]] && continue
+    for _ in $(seq 12); do online && break; sleep 10; done
+    if ! online; then
+        echo "No network – ${item} will be installed at the next login"
+        continue
+    fi
+    case ${item} in
+        claude-code)
+            if install_claude_code; then
+                date > "${STATE}/${item}.done"
+                notify "Claude Code is installed – open a terminal and run: claude"
+            else
+                echo "Claude Code install failed – retry at the next login"
+            fi
+            ;;
+        *)
+            echo "Unknown first-login item: ${item}"
+            ;;
+    esac
+done < "${LIST}"
+exit 0
