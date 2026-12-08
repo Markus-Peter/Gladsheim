@@ -18,6 +18,13 @@ COPY build_files/apps.py /src/apps.py
 RUN dnf5 -y install --setopt=install_weak_deps=False python3 \
     && python3 -I /src/apps.py lists --root /src --spin "${SPIN}" --out /out
 
+# Kröhnkite (automatic tiling for KWin), built from the commit pinned in
+# versions.env. Node and TypeScript stay in this stage, not in the image.
+FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS krohnkite
+COPY build_files/versions.env build_files/krohnkite.sh /src/
+RUN dnf5 -y install --setopt=install_weak_deps=False git nodejs npm \
+    && bash /src/krohnkite.sh /out
+
 FROM quay.io/fedora-ostree-desktops/${BASE}:${FEDORA_VERSION}
 
 ARG SPIN
@@ -28,6 +35,7 @@ LABEL org.opencontainers.image.description="Gladsheim – Fedora Atomic KDE (${S
 
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=bind,from=lists,source=/out,target=/lists \
+    --mount=type=bind,from=krohnkite,source=/out,target=/krohnkite \
     --mount=type=cache,dst=/var/cache/libdnf5 \
     --mount=type=tmpfs,dst=/tmp \
     --mount=type=secret,id=GITHUB_TOKEN \

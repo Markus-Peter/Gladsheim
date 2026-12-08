@@ -244,6 +244,17 @@ project doc `claude/palettes-from-valhalla.md`).
   2026-12-08).
 - An SVG drawn with `currentColor` renders black in Qt's Image – write a
   copy with a real colour.
+- Kröhnkite (KWin tiling script) ships as TypeScript; the global `tsc` of the
+  day may not compile it (TypeScript 7 dropped `outFile`). Build it with the
+  exact TypeScript from its package-lock.json (`npm ci`) in a separate
+  Containerfile stage, so Node never lands in the image (2026-12-08).
+- Plasma desktop widgets: a command started from a widget runs inside
+  plasmashell's service, so a `systemctl --user restart plasma-plasmashell`
+  in that command ends the command too – start such commands with
+  `systemd-run --user` (Gladsheim Center layout switch, VM 2026-12-08).
+- The lock screen is Plasma's (kscreenlocker), not SDDM: its backdrop is set
+  in `/etc/xdg/kscreenlockerrc`, the user picture is `~/.face.icon` (or
+  AccountsService).
 - Hyprland refuses to start as root – run its checks as an unprivileged user.
 
 ## 9. Desktop-specific (for reference)

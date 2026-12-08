@@ -6,6 +6,7 @@
 # Taken over from Valhalla-Hyprland-Tuxedo's 50-login.sh. Unlike there, a
 # theme that doesn't load FAILS the build: the login screen is the point.
 # Runs after 40-look.sh (themes + logo installed); 60-system.sh enables SDDM.
+# Also: the lock screen's backdrop and the default user picture (below).
 set -euxo pipefail
 
 # shellcheck source=../versions.env
@@ -110,6 +111,26 @@ magick -size 3840x2160 "radial-gradient:${WALL_GLOW}-${WALL_OUTER}" \
     -gravity center -composite -quality 90 "${THEME}/Backgrounds/gladsheim.jpg" \
     || die "background not drawn"
 identify "${THEME}/Backgrounds/gladsheim.jpg"
+
+# --- Lock screen (Plasma's own, after idle or Meta+L) ------------------------------
+# Same backdrop as the login screen instead of the desktop wallpaper; its
+# colours follow the user's theme by themselves. Plus the Yggdrasil logo as
+# the default user picture: gold on a dark disc, set at the first login by
+# gladsheim-first-look (KDE shell) for users without a picture.
+install -Dm644 "${THEME}/Backgrounds/gladsheim.jpg" /usr/share/gladsheim/backgrounds/gladsheim-login.jpg
+cat > /etc/xdg/kscreenlockerrc <<'EOF'
+[Greeter]
+WallpaperPlugin=org.kde.image
+
+[Greeter][Wallpaper][org.kde.image][General]
+Image=file:///usr/share/gladsheim/backgrounds/gladsheim-login.jpg
+PreviewImage=file:///usr/share/gladsheim/backgrounds/gladsheim-login.jpg
+EOF
+magick -size 512x512 xc:none -fill "${BG}" -draw "circle 256,256 256,2" \
+    \( -background none -density 600 "${THEME}/Assets/Logo.svg" -resize 340x340 \) \
+    -gravity center -composite "PNG32:/usr/share/gladsheim/branding/gladsheim-avatar.png" \
+    || die "user picture not drawn"
+identify /usr/share/gladsheim/branding/gladsheim-avatar.png
 
 # --- Load test: SDDM's greeter in test mode, without a screen ---------------------
 # A theme with an error makes the greeter log "Fallback to embedded theme"; a

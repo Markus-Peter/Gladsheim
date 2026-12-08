@@ -6,6 +6,8 @@ edition: mini
 hardware: [all]
 ---
 SDDM with sddm-astronaut-theme (pinned commit) in the default Gladsheim colours;
-Yggdrasil logo as the user icon and faint on the background. Replaces Fedora's
+the Yggdrasil logo large and gold above the name field and as a big faint
+watermark on the backdrop. The same backdrop is the lock screen's background,
+and the logo on a dark disc is every new user's default picture. Replaces Fedora's
 Plasma Login Manager – Markus's choice. If login problems appear, suspect SDDM
 first.

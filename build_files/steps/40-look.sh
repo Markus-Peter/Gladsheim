@@ -37,10 +37,23 @@ test -f "/usr/share/color-schemes/${DEFAULT_ID}.colors"
 # --- KDE shell --------------------------------------------------------------------
 bash /tmp/kde-shell/install.sh /
 for f in /usr/bin/gladsheim-theme /usr/bin/gladsheim-layout /usr/bin/gladsheim-buttons \
+         /usr/bin/gladsheim-caffeine /usr/bin/gladsheim-remind /usr/bin/gladsheim-tiling \
          /usr/libexec/gladsheim-first-look /usr/share/gladsheim/layouts/top.js \
-         /usr/share/gladsheim/layouts/bottom.js /etc/xdg/autostart/gladsheim-first-look.desktop; do
+         /usr/share/gladsheim/layouts/bottom.js /etc/xdg/autostart/gladsheim-first-look.desktop \
+         /usr/share/plasma/plasmoids/org.gladsheim.center/metadata.json; do
     test -e "${f}"
 done
+
+# --- Kröhnkite: automatic tiling, off until switched on ---------------------------
+# Built in the Containerfile's "krohnkite" stage (pinned commit, see
+# build_files/krohnkite.sh); the Center widget's tiling toggle and
+# gladsheim-tiling switch it on and off.
+test -f /krohnkite/krohnkite/metadata.json
+rm -rf /usr/share/kwin/scripts/krohnkite
+install -d /usr/share/kwin/scripts
+cp -r /krohnkite/krohnkite /usr/share/kwin/scripts/krohnkite
+chmod -R u=rwX,go=rX /usr/share/kwin/scripts/krohnkite
+test -f /usr/share/kwin/scripts/krohnkite/contents/code/script.js
 
 # --- Defaults for every user ---------------------------------------------------------
 # Colours: the default scheme's colours in the system kdeglobals, so even the
