@@ -41,6 +41,13 @@ project doc `claude/palettes-from-valhalla.md`).
 - Builds take ~16 min (Hyprland with stage 2 longer). Ask Markus before starting
   one; diagnose with quick checks first. Cancel only after more than 5 failed
   attempts, then decide together.
+- **Fedora's container image (`registry.fedoraproject.org/fedora`) has no
+  Python** – install `python3` in a build stage before using it (first Gladsheim
+  build, 2026-12-08). **[in Gladsheim]**
+- **Set the signing secret straight from the file**, not by copy-paste:
+  `gh secret set SIGNING_SECRET -R <owner>/<repo> < cosign.key`. A pasted key
+  failed with "invalid pem block" (2026-12-08). The CI says so clearly now.
+  **[in Gladsheim]**
 - **Resolve package sets in a Fedora container first** (`podman run
   fedora:45 dnf5 install --assumeno …`) – catches renamed packages in seconds
   instead of a failed 16-minute build.

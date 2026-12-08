@@ -14,7 +14,9 @@ ARG SPIN
 COPY apps /src/apps
 COPY spins /src/spins
 COPY build_files/apps.py /src/apps.py
-RUN python3 -I /src/apps.py lists --root /src --spin "${SPIN}" --out /out
+# Fedora's container image has no Python
+RUN dnf5 -y install --setopt=install_weak_deps=False python3 \
+    && python3 -I /src/apps.py lists --root /src --spin "${SPIN}" --out /out
 
 FROM quay.io/fedora-ostree-desktops/${BASE}:${FEDORA_VERSION}
 

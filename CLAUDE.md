@@ -15,7 +15,8 @@ When you solve something new, add it there.
 - Never push while a build is running (a push cancels it).
 - Ask before starting a long-running action (a build is ~15 min); diagnose with
   quick checks first.
-- Cancel/retry a failing build only up to 5 attempts, then decide together.
+- A failing build: fix and push without asking again, up to 5 failed
+  attempts; after the 5th, stop and decide together (Markus, 2026-12-08).
 - Few outside dependencies, pinned with checksums (exception: Claude Desktop).
 - The look starts from scratch: don't bring back the Valhalla icon sets.
 

@@ -92,7 +92,11 @@ jobs:
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
           COSIGN_PASSWORD: ""
         run: |
-          cosign public-key --key env://COSIGN_PRIVATE_KEY | tr -d '\n' > /tmp/derived.pub
+          if ! cosign public-key --key env://COSIGN_PRIVATE_KEY > /tmp/derived-raw.pub; then
+            echo "::error::SIGNING_SECRET is not a valid cosign private key (set it with: gh secret set SIGNING_SECRET < cosign.key)"
+            exit 1
+          fi
+          tr -d '\n' < /tmp/derived-raw.pub > /tmp/derived.pub
           tr -d '\n' < cosign.pub > /tmp/repo.pub
           if ! cmp -s /tmp/derived.pub /tmp/repo.pub; then
             echo "::error::SIGNING_SECRET does not belong to cosign.pub in the repo"
