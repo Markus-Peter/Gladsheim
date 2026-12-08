@@ -107,7 +107,8 @@ HoverVirtualKeyboardButtonTextColor="@ACCENT@"
 
 #################### Form ####################
 
-PartialBlur="true"
+PartialBlur="false"
+# Gladsheim: off – the blur hid the logo watermark behind the form.
 # Default false.
 FullBlur=""
 # Default false.

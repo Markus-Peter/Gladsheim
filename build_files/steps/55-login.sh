@@ -53,12 +53,6 @@ sed -e 's|^Name=.*|Name=Gladsheim|' \
     "${SRC}/metadata.desktop" > "${THEME}/metadata.desktop"
 grep -q '^QtVersion=6' "${THEME}/metadata.desktop" || die "theme is not a Qt 6 theme"
 
-# The user icon next to the name field becomes the Yggdrasil logo
-LOGO=/usr/share/gladsheim/branding/gladsheim-logo-yggdrasil.svg
-test -f "${LOGO}"
-test -f "${THEME}/Assets/User.svg"
-cp "${LOGO}" "${THEME}/Assets/User.svg"
-
 # Colours from the default theme
 DEFAULT_SLUG=$(sed -n '2p' /usr/share/gladsheim/themes/index.tsv | cut -f1)
 ENV=/usr/share/gladsheim/themes/env/${DEFAULT_SLUG}-dark.env
@@ -73,12 +67,46 @@ if grep -n '@[A-Z_0-9]*@' "${THEME}/Themes/gladsheim.conf"; then
     die "unfilled colour placeholders (above)"
 fi
 
+# The Yggdrasil logo, large and in the halo colour, between the clock and the
+# name field. (Until build 3 it replaced the small user icon inside the name
+# field, where it was too small to see – VM test 2026-12-08.) The logo SVG
+# draws with currentColor, which Qt renders black, so the copy gets a real
+# colour. LoginForm.qml is patched at a pinned upstream commit; the check
+# below fails the build if upstream's layout ever stops matching.
+LOGO=/usr/share/gladsheim/branding/gladsheim-logo-yggdrasil.svg
+test -f "${LOGO}"
+sed "s/currentColor/${WALL_HALO}/g" "${LOGO}" > "${THEME}/Assets/Logo.svg"
+FORM=${THEME}/Components/LoginForm.qml
+grep -c '^    Input {$' "${FORM}" | grep -qx 1 || die "LoginForm.qml: name field not found where expected"
+awk '
+    $0 == "    Input {" {
+        print "    Image {"
+        print "        id: gladsheimLogo"
+        print "        // Gladsheim: the Yggdrasil logo above the name field"
+        print "        source: Qt.resolvedUrl(\"../Assets/Logo.svg\")"
+        print "        fillMode: Image.PreserveAspectFit"
+        print "        Layout.alignment: Qt.AlignHCenter"
+        print "        Layout.preferredHeight: root.height / 6"
+        print "        Layout.preferredWidth: root.height / 6"
+        print "        Layout.bottomMargin: root.height / 40"
+        print "        sourceSize.width: 512"
+        print "        sourceSize.height: 512"
+        print "        smooth: true"
+        print "    }"
+        print ""
+    }
+    { print }' "${FORM}" > "${FORM}.new"
+mv "${FORM}.new" "${FORM}"
+grep -q 'Assets/Logo.svg' "${FORM}" || die "logo not added to LoginForm.qml"
+
 # Background: the theme's backdrop colours (glow in the middle, dark edges)
-# with the Yggdrasil logo, large and faint, in the halo colour
+# with the Yggdrasil logo as a big faint watermark in the halo colour, framing
+# clock and form. (1100 px at 16 % was invisible under the form's blur – the
+# blur is now off, see gladsheim.conf.in.)
 magick -size 3840x2160 "radial-gradient:${WALL_GLOW}-${WALL_OUTER}" \
-    \( -background none -density 600 \
-       \( "${LOGO}" -alpha set \) -fill "${WALL_HALO}" -colorize 100 -resize 1100x1100 \
-       -channel A -evaluate multiply 0.16 +channel \) \
+    \( -background none -density 1200 \
+       \( "${LOGO}" -alpha set \) -fill "${WALL_HALO}" -colorize 100 -resize 1900x1900 \
+       -channel A -evaluate multiply 0.12 +channel \) \
     -gravity center -composite -quality 90 "${THEME}/Backgrounds/gladsheim.jpg" \
     || die "background not drawn"
 identify "${THEME}/Backgrounds/gladsheim.jpg"

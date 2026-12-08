@@ -236,6 +236,14 @@ project doc `claude/palettes-from-valhalla.md`).
 - `((n++))` returns failure when `n` was 0 – use `n=$((n + 1))`.
 - SDDM's greeter logs to journald unless stderr is a terminal – run load tests
   in a pty.
+- sddm-astronaut: the user icon inside the name field is tinted to one colour
+  and tiny – a logo there is invisible. The theme's `PartialBlur` blurs the
+  middle of the backdrop, so anything drawn there (a watermark) disappears.
+  Gladsheim puts the logo as its own Image above the name field (patched
+  LoginForm.qml, checked in 55-login.sh) and turns the blur off (VM test,
+  2026-12-08).
+- An SVG drawn with `currentColor` renders black in Qt's Image – write a
+  copy with a real colour.
 - Hyprland refuses to start as root – run its checks as an unprivileged user.
 
 ## 9. Desktop-specific (for reference)
