@@ -122,7 +122,10 @@ project doc `claude/palettes-from-valhalla.md`).
 - **Display manager:** Fedora enables it at install time, not in the image.
   Systems arriving via `bootc switch` from another image booted to a text
   console. Enable it in the image and fail if `display-manager.service` isn't the
-  right one. **[in Gladsheim]** (SDDM)
+  right one. **[in Gladsheim]** – KDE on Fedora 44+ uses **Plasma Login
+  Manager** (`plasma-login-manager`, `plasmalogin.service`), not SDDM; Kinoite 45
+  has no SDDM at all (second Gladsheim build, 2026-12-08). Custom SDDM login
+  themes no longer apply.
 - **Flatpaks:** Fedora's remote builds without H.264/H.265 (VLC: "Codec not
   supported"). Flathub unfiltered as system remote, reinstall Fedora-remote apps
   from Flathub, switch Fedora's remotes off, mask `flatpak-add-fedora-repos`.
