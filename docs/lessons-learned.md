@@ -147,10 +147,11 @@ project doc `claude/palettes-from-valhalla.md`).
 - Fedora's trademark guidelines: a derived system uses `generic-logos` instead
   of `fedora-logos` and may say "based on Fedora", not present itself as Fedora.
   `dnf swap fedora-logos generic-logos`, then run the desktop guard.
-  **[later – before going public]**
+  **[in Gladsheim]**
 - `os-release`: change `PRETTY_NAME`, `VERSION`, `VARIANT`, URLs; **keep
   `NAME` and `ID=fedora`** (dnf, bootc and repos rely on them). The build fails if
-  the base's name is still there. **[in Gladsheim]**
+  the base's name is still there. **[in Gladsheim]** (`LOGO=gladsheim-logo`,
+  the Yggdrasil logo from the themes repo, `branding/`)
 - Credit upstream projects and ship their licences (`/usr/share/licenses`,
   a CREDITS file), say the project isn't endorsed by them. **[later]**
 
@@ -173,17 +174,21 @@ project doc `claude/palettes-from-valhalla.md`).
 
 - `/boot` isn't part of the image: a boot-time service (`valhalla-grub-sync`)
   writes the GRUB theme + `custom.cfg`, remounting `/boot` rw only when
-  something changed, leaving a foreign `custom.cfg` alone. **[later]**
+  something changed, leaving a foreign `custom.cfg` alone. **[in Gladsheim]**
+  (`gladsheim-grub-sync`; also takes over a Valhalla system's `custom.cfg` and
+  removes `/boot/grub2/valhalla`)
 - **Fedora's signed GRUB can't read PNG**, and one unreadable image makes GRUB
   drop the whole theme. Use baseline JPEGs; the build fails on PNG or
-  progressive JPEG. **[later]**
+  progressive JPEG. **[in Gladsheim]**
 - **With Secure Boot on, signed GRUB refuses unsigned font files.** Load fonts →
   normal theme; refused → a fallback theme laid out for GRUB's built-in 8×16 font
   at 800×600 (ASCII key hints). Tested with shim 16.1-7, grubx64.efi 2.12-83, OVMF
-  Secure Boot on and off. **[later]**
-- GRUB menu timeout: 7 s (Markus's choice, 2026-12-07). **[later]**
+  Secure Boot on and off. **[in Gladsheim]**
+- GRUB menu timeout: 7 s in Valhalla; **5 s in Gladsheim** (Markus,
+  2026-12-08). Logo: the Yggdrasil ring – Markus keeps it as the boot logo
+  (themes repo `branding/gladsheim-logo-yggdrasil.svg`). **[in Gladsheim]**
 - Plymouth splash with own logo: rebuild the initramfs with the base image's own
-  dracut arguments. **[later]**
+  dracut arguments. **[in Gladsheim]**
 
 ## 7. Live ISO and installer
 

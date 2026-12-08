@@ -117,17 +117,30 @@ EOF
     mv /tmp/policy.json "${POLICY}"
 fi
 
+# --- No Fedora logos ---------------------------------------------------------
+# Fedora's trademark guidelines: a derived system uses generic-logos (neutral
+# artwork under the same file names) instead of fedora-logos. The desktop
+# check proves the swap took nothing of KDE with it (no --allowerasing).
+if rpm -q fedora-logos >/dev/null 2>&1; then
+    dnf5 -y swap fedora-logos generic-logos
+fi
+rpm -q generic-logos
+if rpm -q fedora-logos >/dev/null 2>&1; then
+    echo "::error::fedora-logos is still installed"; exit 1
+fi
+bash "${CTX}/build_files/check-desktop.sh"
+
 # --- os-release ---------------------------------------------------------------
 # PRETTY_NAME leads with Gladsheim and says what it is based on (Fedora's
 # trademark guidelines allow "based on Fedora"). NAME and ID stay fedora:
-# dnf, bootc and the package repos rely on them.
-# Still to do before going public: swap fedora-logos for generic-logos.
+# dnf, bootc and the package repos rely on them. LOGO = the Yggdrasil icon.
 echo "os-release from the base image:"; cat /usr/lib/os-release
 sed -i -E \
     -e "s/^VARIANT=.*/VARIANT=\"Gladsheim\"/" \
     -e "s/^VARIANT_ID=.*/VARIANT_ID=${IMAGE_NAME}/" \
     -e 's/^PRETTY_NAME="Fedora Linux ([^ ]+) \([^)]*\)"/PRETTY_NAME="Gladsheim \1 (based on Fedora)"/' \
     -e 's/^(VERSION="[^(]*)\([^)]*\)"/\1(Gladsheim)"/' \
+    -e 's/^LOGO=.*/LOGO=gladsheim-logo/' \
     -e 's#^HOME_URL=.*#HOME_URL="https://github.com/Markus-Peter/Gladsheim"#' \
     -e 's#^DOCUMENTATION_URL=.*#DOCUMENTATION_URL="https://github.com/Markus-Peter/Gladsheim"#' \
     -e 's#^BUG_REPORT_URL=.*#BUG_REPORT_URL="https://github.com/Markus-Peter/Gladsheim/issues"#' \
@@ -135,6 +148,8 @@ sed -i -E \
 cat /usr/lib/os-release
 grep -q '^PRETTY_NAME="Gladsheim .* (based on Fedora)"$' /usr/lib/os-release
 grep -q '^ID=fedora$' /usr/lib/os-release
+grep -q '^LOGO=gladsheim-logo$' /usr/lib/os-release
+test -f /usr/share/icons/hicolor/scalable/apps/gladsheim-logo.svg
 
 # --- Cleanup ----------------------------------------------------------------
 bash "${CTX}/build_files/check-desktop.sh"

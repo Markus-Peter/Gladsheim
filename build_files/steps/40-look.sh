@@ -24,6 +24,12 @@ cp -a "${DIST}/." /usr/share/gladsheim/themes/
 install -m644 "${DIST}"/kde/*.colors /usr/share/color-schemes/
 install -m644 "${DIST}"/konsole/*.colorscheme /usr/share/konsole/
 
+# The Yggdrasil logo (boot menu, boot splash, os-release LOGO icon)
+install -Dm644 /tmp/themes/branding/gladsheim-logo-yggdrasil.svg \
+    /usr/share/gladsheim/branding/gladsheim-logo-yggdrasil.svg
+install -Dm644 /tmp/themes/branding/gladsheim-logo-yggdrasil.svg \
+    /usr/share/icons/hicolor/scalable/apps/gladsheim-logo.svg
+
 DEFAULT_ID=$(sed -n '2p' "${DIST}/index.tsv" | cut -f3)
 echo "Default theme: ${DEFAULT_ID}"
 test -f "/usr/share/color-schemes/${DEFAULT_ID}.colors"

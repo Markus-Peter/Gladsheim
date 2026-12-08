@@ -1,0 +1,55 @@
+# Gladsheim GRUB theme. gladsheim-grub-sync fills in the colours and copies the
+# result to /boot/grub2/gladsheim/theme.txt.
+
+title-text: ""
+desktop-color: "#@BG@"
+terminal-font: "JetBrains Mono Regular 26"
+
+# The logo, centred, in the theme's accent colour
++ image {
+    left = 50%-110
+    top = 7%
+    width = 220
+    height = 220
+    file = "logo.jpg"
+}
+
++ boot_menu {
+    left = 6%
+    width = 88%
+    top = 45%
+    height = 38%
+    item_font = "Adwaita Sans Regular 36"
+    item_color = "#@FG@"
+    selected_item_color = "#@ACCENT@"
+    selected_item_pixmap_style = "select_*.jpg"
+    item_height = 60
+    item_padding = 18
+    item_spacing = 8
+    icon_width = 0
+    icon_height = 0
+    scrollbar = false
+}
+
++ label {
+    id = "__timeout__"
+    text = "Starting in %d s"
+    left = 0
+    width = 100%
+    top = 86%
+    height = 40
+    align = "center"
+    font = "JetBrains Mono Regular 26"
+    color = "#@FG@"
+}
+
++ label {
+    text = "↑ ↓ choose    Enter start    e edit"
+    left = 0
+    width = 100%
+    top = 92%
+    height = 40
+    align = "center"
+    font = "JetBrains Mono Regular 26"
+    color = "#@DIM@"
+}

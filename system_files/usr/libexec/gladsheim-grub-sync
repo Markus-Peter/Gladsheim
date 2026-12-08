@@ -1,0 +1,131 @@
+#!/usr/bin/bash
+# Puts Gladsheim's look into the GRUB boot menu: bigger fonts, the Yggdrasil
+# logo, dark colours and a 5 second timeout. Taken over from the Valhalla
+# builds (valhalla-grub-sync); takes over their files in /boot as well.
+#
+# GRUB reads /boot, which image updates never touch, so this runs at every boot
+# (gladsheim-grub-sync.service).
+# It writes /boot/grub2/gladsheim/ and /boot/grub2/custom.cfg, which every
+# Fedora grub.cfg sources last. A custom.cfg that is neither Gladsheim's nor
+# the old Valhalla one is left alone. Nothing is written when nothing changed.
+set -euo pipefail
+
+SRC=/usr/share/gladsheim
+STATE=/var/lib/gladsheim/grub
+BOOT=/boot/grub2
+DEST=${BOOT}/gladsheim
+OLD_DEST=${BOOT}/valhalla
+MARK="# Gladsheim: written by gladsheim-grub-sync"
+OLD_MARK="# Valhalla: written by valhalla-grub-sync"
+LOGO=${SRC}/branding/gladsheim-logo-yggdrasil.svg
+
+if [[ ! -d ${BOOT} ]]; then
+    echo "gladsheim-grub-sync: no ${BOOT}, not a GRUB system – nothing to do"
+    exit 0
+fi
+
+# Colours: neutral dark ones. A file /var/lib/gladsheim/grub/colors with
+# background=, foreground=, accent= lines (six hex digits each) overrides them.
+bg=0b0b0e fg=d8d8d8 accent=ffffff
+if [[ -r ${STATE}/colors ]]; then
+    while IFS='=' read -r key value; do
+        [[ ${value} =~ ^[0-9a-f]{6}$ ]] || continue
+        case ${key} in
+            background) bg=${value} ;;
+            foreground) fg=${value} ;;
+            accent) accent=${value} ;;
+        esac
+    done < "${STATE}/colors"
+fi
+# Hint text: halfway between foreground and background
+mix() { printf '%02x' $(( (16#${1:$3:2} + 16#${2:$3:2}) / 2 )); }
+dim=$(mix "${fg}" "${bg}" 0)$(mix "${fg}" "${bg}" 2)$(mix "${fg}" "${bg}" 4)
+
+work=$(mktemp -d)
+trap 'rm -rf "${work}"' EXIT
+mkdir -p "${work}/gladsheim"
+cp "${SRC}"/grub/fonts/*.pf2 "${work}/gladsheim/"
+sed -e "s/@BG@/${bg}/g" -e "s/@FG@/${fg}/g" -e "s/@ACCENT@/${accent}/g" -e "s/@DIM@/${dim}/g" \
+    "${SRC}/grub/theme.txt.in" > "${work}/gladsheim/theme.txt"
+# With Secure Boot on, signed GRUB refuses unsigned font files (hardening
+# since the 2022 font CVEs): only its built-in 8x16 font is left. This theme
+# is laid out for that font; custom.cfg picks it when loadfont fails and
+# lowers the resolution so the small font stays readable.
+sed -e 's/^    item_height = 60$/    item_height = 28/' -e 's/^    item_padding = 18$/    item_padding = 10/' \
+    -e 's/^    item_spacing = 8$/    item_spacing = 4/' -e 's/^    height = 40$/    height = 20/' \
+    -e 's/"↑ ↓ choose /"Up\/Down choose /' \
+    "${work}/gladsheim/theme.txt" > "${work}/gladsheim/theme-sb.txt"
+# Images are baseline JPEGs: Fedora's signed GRUB (Secure Boot, no loadable
+# modules) has a JPEG reader but no PNG reader, and one image it can't read
+# makes it drop the whole theme for the plain text menu. JPEG has no
+# transparency, so the logo is drawn onto the background colour, and the
+# selection bar is the accent mixed 15 % into the background.
+blend() { printf '%02x' $(( (16#${1:$3:2} * 15 + 16#${2:$3:2} * 85) / 100 )); }
+sel=$(blend "${accent}" "${bg}" 0)$(blend "${accent}" "${bg}" 2)$(blend "${accent}" "${bg}" 4)
+jpeg=(-depth 8 -colorspace sRGB -type TrueColor -interlace none -sampling-factor 1x1 -quality 95)
+sed "s/currentColor/#${accent}/g" "${LOGO}" |
+    magick -background "#${bg}" -density 400 svg:- -resize 220x220 -flatten "${jpeg[@]}" "JPEG:${work}/gladsheim/logo.jpg"
+magick -size 8x8 "xc:#${sel}" "${jpeg[@]}" "JPEG:${work}/gladsheim/select_c.jpg"
+
+cat > "${work}/custom.cfg" <<EOF
+${MARK} at every boot – edits here are overwritten.
+# Remove /boot/grub2/custom.cfg and disable gladsheim-grub-sync.service for Fedora's look.
+set timeout=5
+set timeout_style=menu
+insmod all_video
+insmod gfxterm
+insmod jpeg
+set gladsheim=\$prefix/gladsheim
+if loadfont \$gladsheim/menu.pf2; then
+  loadfont \$gladsheim/small.pf2
+  set gfxmode=auto
+  set theme=\$gladsheim/theme.txt
+else
+  # Secure Boot: no unsigned fonts, only GRUB's built-in 8x16 one. A lower
+  # resolution makes it bigger on screen (the firmware scales it up).
+  set gfxmode=800x600,1024x768,auto
+  set theme=\$gladsheim/theme-sb.txt
+fi
+terminal_output gfxterm
+export theme
+EOF
+
+own_cfg=1
+if [[ -f ${BOOT}/custom.cfg ]] && ! grep -qF "${MARK}" "${BOOT}/custom.cfg" \
+    && ! grep -qF "${OLD_MARK}" "${BOOT}/custom.cfg"; then
+    echo "gladsheim-grub-sync: ${BOOT}/custom.cfg isn't Gladsheim's – left alone (no timeout/theme change)"
+    own_cfg=0
+fi
+
+# Unchanged? Then don't touch /boot at all.
+if [[ ! -e ${OLD_DEST} ]] && diff -rq "${work}/gladsheim" "${DEST}" >/dev/null 2>&1 &&
+    { (( ! own_cfg )) || cmp -s "${work}/custom.cfg" "${BOOT}/custom.cfg"; }; then
+    echo "gladsheim-grub-sync: up to date"
+    exit 0
+fi
+
+# /boot is mounted read-only on bootc systems: open it for the write only
+remount=0
+opts=$(findmnt -n -o OPTIONS --target "${BOOT}" 2>/dev/null || true)
+if [[ ,${opts}, == *,ro,* ]]; then
+    mount -o remount,rw "$(findmnt -n -o TARGET --target "${BOOT}")"
+    remount=1
+fi
+restore() {
+    if (( remount )); then mount -o remount,ro "$(findmnt -n -o TARGET --target "${BOOT}")" || true; fi
+    rm -rf "${work}"
+}
+trap restore EXIT
+
+rm -rf "${DEST}.new"
+cp -r "${work}/gladsheim" "${DEST}.new"
+rm -rf "${DEST}"
+mv "${DEST}.new" "${DEST}"
+# The Valhalla builds' theme folder is no longer used once custom.cfg is ours
+if (( own_cfg )); then rm -rf "${OLD_DEST}"; fi
+if (( own_cfg )); then
+    cp "${work}/custom.cfg" "${BOOT}/custom.cfg.new"
+    mv -f "${BOOT}/custom.cfg.new" "${BOOT}/custom.cfg"
+fi
+sync -f "${BOOT}"
+echo "gladsheim-grub-sync: GRUB look updated (background ${bg}, accent ${accent})"
