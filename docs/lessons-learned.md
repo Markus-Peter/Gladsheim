@@ -63,11 +63,13 @@ project doc `claude/palettes-from-valhalla.md`).
 
 - **Never `--allowerasing` on swaps.** A mesa freeworld swap with it erased
   ~130 packages (the whole COSMIC desktop, the greeter, Firefox). Swap without
-  it so a conflict fails the build. **[later]** (codecs)
+  it so a conflict fails the build. **[in Gladsheim]** (05-codecs.sh; the
+  ffmpeg swap needs --allowerasing, so a guard fails the build if anything but
+  `*-free` packages disappears)
 - **Desktop guard:** `check-desktop.sh` after every risky step fails the build if
   a core desktop package disappeared. **[in Gladsheim]** (KDE list)
 - Since Fedora 44 VA-API lives in `mesa-dri-drivers`; RPM Fusion's
-  `mesa-va-drivers-freeworld` conflicts – make it best-effort. **[later]**
+  `mesa-va-drivers-freeworld` conflicts – make it best-effort. **[in Gladsheim]**
 - `tuned-ppd` is in the base and serves the power-profiles D-Bus API;
   `power-profiles-daemon` conflicts with it. Keep `tuned-ppd`.
 - **ROCm:** Fedora 45's `llama-cpp` pulls in 20 ROCm packages (4.8 GiB). Use

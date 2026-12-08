@@ -10,8 +10,12 @@ CORE=(
     NetworkManager pipewire flatpak bootc
 )
 
+# CHECK_DESKTOP_SKIP="pkg …": parts not installed yet at that step (e.g. sddm
+# before 55-login.sh)
+SKIP=" ${CHECK_DESKTOP_SKIP:-} "
 missing=()
 for p in "${CORE[@]}"; do
+    [[ ${SKIP} == *" ${p} "* ]] && continue
     rpm -q --whatprovides "${p}" >/dev/null 2>&1 || missing+=("${p}")
 done
 
