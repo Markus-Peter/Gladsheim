@@ -154,6 +154,21 @@ project doc `claude/palettes-from-valhalla.md`).
 - Credit upstream projects and ship their licences (`/usr/share/licenses`,
   a CREDITS file), say the project isn't endorsed by them. **[later]**
 
+## 5b. The Gladsheim look (new, 2026-12-08)
+
+- Three repos: `themes` (colours as data + generated files per desktop),
+  `Gladsheim-KDE-shell` (how KDE applies them, layouts, switches), `Gladsheim`
+  (pins both by commit in `versions.env`, installs them in `40-look.sh`).
+- New users get the default colours before any script runs: the default
+  scheme's colours are written into `/etc/xdg/kdeglobals`; window buttons and
+  4 workspaces via `/etc/xdg/kwinrc`; Konsole profile via `/etc/xdg/konsolerc`.
+- Panels can only be laid out inside a running Plasma session
+  (`PlasmaShell.evaluateScript`), so `gladsheim-first-look` (autostart, once
+  per user) applies the layout – also for users arriving via `bootc switch`.
+- GTK colours go into a marked block at the end of `~/.config/gtk-*/gtk.css`
+  (CSS `@import` lines must stay on top; later definitions win over KDE's own
+  imported `colors.css`). **[to verify in the VM]**
+
 ## 6. Boot look (GRUB and splash)
 
 - `/boot` isn't part of the image: a boot-time service (`valhalla-grub-sync`)

@@ -30,6 +30,7 @@ When you solve something new, add it there.
 | `build_files/apps.py` | the only reader of the notes: `check`, `matrix`, `table`, `lists` |
 | `Containerfile` | stage `lists` runs apps.py for the spin; the image stage runs `build_files/build.sh` |
 | `build_files/steps/*.sh` | in order; each step reads `/lists/spin.env` and skips what isn't for its spin |
+| `build_files/versions.env` | pinned commits of the themes and KDE-shell repos – bump to take over their changes |
 | `system_files/` | copied 1:1 into the image |
 | `.github/workflows/build.yml` | plan (checks notes, builds the matrix) → one build job per spin → rechunk → push → sign |
 
