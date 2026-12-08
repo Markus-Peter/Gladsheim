@@ -1,0 +1,129 @@
+#!/usr/bin/bash
+# Login screen: SDDM with sddm-astronaut-theme (clock, user + password field,
+# session picker, power buttons) in Gladsheim's colours, with the Yggdrasil
+# logo – instead of Fedora's Plasma Login Manager (Markus's choice,
+# 2026-12-08; if login problems show up, SDDM is the first suspect).
+# Taken over from Valhalla-Hyprland-Tuxedo's 50-login.sh. Unlike there, a
+# theme that doesn't load FAILS the build: the login screen is the point.
+# Runs after 40-look.sh (themes + logo installed); 60-system.sh enables SDDM.
+set -euxo pipefail
+
+# shellcheck source=../versions.env
+source "${CTX}/build_files/versions.env"
+die() { echo "::error::login screen: $*"; exit 1; }
+
+# --- SDDM on Wayland, with KWin as the greeter's compositor --------------------
+dnf5 -y install --setopt=install_weak_deps=False \
+    --exclude=kernel --exclude=kernel-core --exclude='kernel-modules*' \
+    sddm qt6-qtsvg qt6-qtvirtualkeyboard qt6-qtmultimedia qt6-qtdeclarative \
+    ImageMagick jetbrains-mono-fonts python3
+dnf5 -y install --setopt=install_weak_deps=False sddm-wayland-plasma \
+    || echo "sddm-wayland-plasma not available – writing the Wayland setting ourselves"
+if ! grep -rqs '^DisplayServer=wayland' /usr/lib/sddm/sddm.conf.d /etc/sddm.conf.d; then
+    install -d /etc/sddm.conf.d
+    cat > /etc/sddm.conf.d/10-gladsheim-wayland.conf <<'EOF'
+# The greeter runs on KWin (Wayland) – Kinoite has no X server.
+[General]
+DisplayServer=wayland
+GreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell
+
+[Wayland]
+CompositorCommand=kwin_wayland --drm --no-lockscreen --no-global-shortcuts --locale1
+EOF
+fi
+grep -rqs '^DisplayServer=wayland' /usr/lib/sddm/sddm.conf.d /etc/sddm.conf.d
+command -v kwin_wayland
+
+# --- Theme, pinned to a commit ---------------------------------------------------
+THEME=/usr/share/sddm/themes/gladsheim
+SRC=/tmp/sddm-astronaut
+git init -q "${SRC}"
+git -C "${SRC}" fetch -q --depth 1 "${SDDM_THEME_REPO}" "${SDDM_THEME_COMMIT}"
+git -C "${SRC}" checkout -q FETCH_HEAD
+test "$(git -C "${SRC}" rev-parse HEAD)" = "${SDDM_THEME_COMMIT}"
+[[ -f ${SRC}/Main.qml ]] || die "unexpected theme layout"
+
+# Only the code and icons – not upstream's wallpapers and videos
+install -d "${THEME}/Themes" "${THEME}/Backgrounds"
+cp -a "${SRC}/Main.qml" "${SRC}/Components" "${SRC}/Assets" "${SRC}/LICENSE" "${THEME}/"
+sed -e 's|^Name=.*|Name=Gladsheim|' \
+    -e 's|^Description=.*|Description=Gladsheim login screen (sddm-astronaut-theme)|' \
+    -e 's|^ConfigFile=.*|ConfigFile=Themes/gladsheim.conf|' \
+    -e '/^Screenshot=/d' \
+    "${SRC}/metadata.desktop" > "${THEME}/metadata.desktop"
+grep -q '^QtVersion=6' "${THEME}/metadata.desktop" || die "theme is not a Qt 6 theme"
+
+# The user icon next to the name field becomes the Yggdrasil logo
+LOGO=/usr/share/gladsheim/branding/gladsheim-logo-yggdrasil.svg
+test -f "${LOGO}"
+test -f "${THEME}/Assets/User.svg"
+cp "${LOGO}" "${THEME}/Assets/User.svg"
+
+# Colours from the default theme
+DEFAULT_SLUG=$(sed -n '2p' /usr/share/gladsheim/themes/index.tsv | cut -f1)
+ENV=/usr/share/gladsheim/themes/env/${DEFAULT_SLUG}-dark.env
+test -f "${ENV}"
+# shellcheck source=/dev/null
+source "${ENV}"
+sed -e "s/@FG@/${FG}/g" -e "s/@BG@/${BG}/g" -e "s/@VIEW@/${VIEW}/g" -e "s/@DIM@/${DIM}/g" \
+    -e "s/@RED@/${RED}/g" -e "s/@ACCENT@/${ACCENT}/g" -e "s/@ACCENT_FG@/${ACCENT_FG}/g" \
+    -e "s/@CARD2@/${CARD2}/g" -e "s/@WALL_HALO@/${WALL_HALO}/g" \
+    "${CTX}/build_files/sddm/gladsheim.conf.in" > "${THEME}/Themes/gladsheim.conf"
+if grep -n '@[A-Z_0-9]*@' "${THEME}/Themes/gladsheim.conf"; then
+    die "unfilled colour placeholders (above)"
+fi
+
+# Background: the theme's backdrop colours (glow in the middle, dark edges)
+# with the Yggdrasil logo, large and faint, in the halo colour
+magick -size 3840x2160 "radial-gradient:${WALL_GLOW}-${WALL_OUTER}" \
+    \( -background none -density 600 \
+       \( "${LOGO}" -alpha set \) -fill "${WALL_HALO}" -colorize 100 -resize 1100x1100 \
+       -channel A -evaluate multiply 0.16 +channel \) \
+    -gravity center -composite -quality 90 "${THEME}/Backgrounds/gladsheim.jpg" \
+    || die "background not drawn"
+identify "${THEME}/Backgrounds/gladsheim.jpg"
+
+# --- Load test: SDDM's greeter in test mode, without a screen ---------------------
+# A theme with an error makes the greeter log "Fallback to embedded theme"; a
+# theme that loads keeps running until the timeout stops it. The greeter only
+# logs to stderr when stderr is a terminal – so it runs in a pseudo-terminal.
+GREETER=$(command -v sddm-greeter-qt6 || true)
+[[ -n ${GREETER} ]] || die "sddm-greeter-qt6 not found"
+mkdir -p /tmp/sddm-test-runtime
+chmod 700 /tmp/sddm-test-runtime
+set +e
+XDG_RUNTIME_DIR=/tmp/sddm-test-runtime QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software USER=root \
+    python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    timeout -k 5 20 "${GREETER}" --test-mode --theme "${THEME}" > /tmp/sddm-test.log 2>&1 < /dev/null
+rc=$?
+set -e
+echo "--- sddm-greeter test mode (exit ${rc}; 124 = still running after 20 s) ---"
+cat /tmp/sddm-test.log
+echo "--- end of greeter output ---"
+if grep -q 'Fallback to embedded theme' /tmp/sddm-test.log; then
+    die "the theme failed to load in SDDM's test mode (errors above)"
+fi
+grep -q "Loading file://${THEME}/Main.qml" /tmp/sddm-test.log \
+    || die "the greeter's log wasn't captured, so the test can't tell whether the theme loads"
+((rc == 124)) || die "SDDM's greeter stopped on its own in test mode (exit ${rc})"
+echo "Login theme loaded in SDDM's test mode without errors"
+
+# --- Activate ----------------------------------------------------------------------
+install -d /etc/sddm.conf.d
+cat > /etc/sddm.conf.d/20-gladsheim-theme.conf <<'EOF'
+[Theme]
+Current=gladsheim
+EOF
+if grep -qE '^\s*Current=' /etc/sddm.conf 2>/dev/null; then
+    sed -i -E 's/^\s*Current=.*/Current=gladsheim/' /etc/sddm.conf
+fi
+# Plasma (Wayland) preselected at the first login; SDDM remembers the choice after
+SESSION=/usr/share/wayland-sessions/plasma.desktop
+test -f "${SESSION}"
+install -d /usr/share/gladsheim
+printf '[Last]\nSession=%s\n' "${SESSION}" > /usr/share/gladsheim/sddm-state.conf
+echo 'C /var/lib/sddm/state.conf 0600 sddm sddm - /usr/share/gladsheim/sddm-state.conf' \
+    > /usr/lib/tmpfiles.d/gladsheim-sddm.conf
+bash "${CTX}/build_files/component.sh" sddm-theme "${THEME}"
+rm -rf "${SRC}" /tmp/sddm-test-runtime /tmp/sddm-test.log
+echo "Login theme 'gladsheim' activated"

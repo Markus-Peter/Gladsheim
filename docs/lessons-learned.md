@@ -125,7 +125,10 @@ project doc `claude/palettes-from-valhalla.md`).
   right one. **[in Gladsheim]** – KDE on Fedora 44+ uses **Plasma Login
   Manager** (`plasma-login-manager`, `plasmalogin.service`), not SDDM; Kinoite 45
   has no SDDM at all (second Gladsheim build, 2026-12-08). Custom SDDM login
-  themes no longer apply.
+  themes no longer apply. **Gladsheim switched back to SDDM** with
+  sddm-astronaut-theme (55-login.sh), on Wayland with KWin as the greeter's
+  compositor, by Markus's choice for the look. **If login problems appear,
+  suspect SDDM first** (rollback path: enable plasmalogin.service again).
 - **Flatpaks:** Fedora's remote builds without H.264/H.265 (VLC: "Codec not
   supported"). Flathub unfiltered as system remote, reinstall Fedora-remote apps
   from Flathub, switch Fedora's remotes off, mask `flatpak-add-fedora-repos`.

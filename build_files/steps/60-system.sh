@@ -48,14 +48,15 @@ fi
 # --- Login screen -----------------------------------------------------------
 # Fedora enables the display manager at install time, not in the image.
 # Systems that arrive via `bootc switch` (e.g. from Valhalla COSMIC with its
-# greeter) would otherwise boot to a text console. Since Fedora 44 KDE uses
-# Plasma Login Manager (plasmalogin.service) instead of SDDM.
+# greeter) would otherwise boot to a text console. Fedora's KDE default since
+# Fedora 44 is Plasma Login Manager; Gladsheim uses SDDM with its own theme
+# instead (55-login.sh – Markus's choice 2026-12-08).
 bash "${CTX}/build_files/check-desktop.sh"
-systemctl enable --force plasmalogin.service
+systemctl enable --force sddm.service
 systemctl set-default graphical.target
 ls -l /etc/systemd/system/display-manager.service
 DM=$(readlink /etc/systemd/system/display-manager.service)
-[[ ${DM} == *plasmalogin.service ]] || { echo "::error::display manager is ${DM}, not Plasma Login"; exit 1; }
+[[ ${DM} == *sddm.service ]] || { echo "::error::display manager is ${DM}, not SDDM"; exit 1; }
 
 # --- Language and keyboard ----------------------------------------------------
 # English system language, German keyboard everywhere: console and disk

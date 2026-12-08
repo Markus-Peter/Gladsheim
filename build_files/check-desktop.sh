@@ -4,7 +4,7 @@
 set -euo pipefail
 
 CORE=(
-    plasma-workspace plasma-desktop kwin plasma-login-manager
+    plasma-workspace plasma-desktop kwin sddm
     xdg-desktop-portal-kde
     mesa-dri-drivers mesa-vulkan-drivers
     NetworkManager pipewire flatpak bootc
