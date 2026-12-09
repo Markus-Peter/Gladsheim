@@ -19,13 +19,16 @@ When you solve something new, add it there.
   attempts; after the 5th, stop and decide together (Markus, 2026-12-08).
 - Few outside dependencies, pinned with checksums (exception: Claude Desktop).
 - The look starts from scratch: don't bring back the Valhalla icon sets.
+- Licences: nothing that may not be redistributed goes into the image
+  (Claude Desktop, VS Code → `source: menu`, installed by `gladsheim-app`);
+  no libdvdcss; never recolour brand logos. See lessons-learned "Licences".
 
 ## How the repo works
 
 | Path | What |
 |---|---|
 | `spins/*.md` | one note per image: base, Fedora release, edition, hardware |
-| `apps/*.md` | one note per app: source (rpm, github-rpm, flatpak, first-login, build-step), edition, hardware |
+| `apps/*.md` | one note per app: source (rpm, github-rpm, flatpak, first-login, menu, build-step), edition, hardware |
 | `Software.base` | Obsidian table view over `apps/` |
 | `build_files/apps.py` | the only reader of the notes: `check`, `matrix`, `table`, `lists` |
 | `Containerfile` | stage `lists` runs apps.py for the spin; the image stage runs `build_files/build.sh` |

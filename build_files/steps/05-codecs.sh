@@ -2,19 +2,20 @@
 # Full multimedia codecs – Fedora ships only the patent-free subsets (no
 # H.264/H.265/AAC in its ffmpeg and GStreamer). From RPM Fusion, the recipe
 # proven in Valhalla-COSMIC's 10-codecs.sh (lessons in docs/lessons-learned.md
-# §2): full ffmpeg, the "freeworld"/ugly/libav GStreamer plugins, libdvdcss,
-# video thumbnails in Dolphin, and hardware H.264/H.265 decoding as best effort.
+# §2): full ffmpeg, the "freeworld"/ugly/libav GStreamer plugins, video
+# thumbnails in Dolphin, and hardware H.264/H.265 decoding as best effort.
 # Runs before 10-packages.sh so later steps see the final library set.
 set -euxo pipefail
 
 FEDORA_REL=$(rpm -E %fedora)
 
-# --- RPM Fusion free + nonfree, tainted (libdvdcss) ---------------------------------
+# --- RPM Fusion free + nonfree --------------------------------------------------------
+# NOT the "tainted" repo: libdvdcss (circumvents DVD copy protection) stays
+# out of the public image – decision 2026-12-09.
 dnf5 -y install \
     "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA_REL}.noarch.rpm" \
     "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA_REL}.noarch.rpm"
-dnf5 -y install rpmfusion-free-release-tainted
-rpm -q rpmfusion-free-release rpmfusion-nonfree-release rpmfusion-free-release-tainted
+rpm -q rpmfusion-free-release rpmfusion-nonfree-release
 
 # Bring the base image's packages to the current repo versions first, so RPM
 # Fusion's builds match them. Kernel excluded: a second kernel breaks bootc,
@@ -32,7 +33,6 @@ dnf5 -y install --setopt=install_weak_deps=False \
     gstreamer1-plugins-bad-freeworld \
     gstreamer1-plugins-ugly \
     gstreamer1-plugin-libav \
-    libdvdcss \
     ffmpegthumbs
 
 # --- Hardware H.264/H.265 decoding (mesa freeworld) – best effort ----------------
@@ -47,7 +47,8 @@ else
 fi
 
 # --- Checks ---------------------------------------------------------------------
-rpm -q ffmpeg gstreamer1-plugins-bad-freeworld gstreamer1-plugins-ugly gstreamer1-plugin-libav libdvdcss ffmpegthumbs
+rpm -q ffmpeg gstreamer1-plugins-bad-freeworld gstreamer1-plugins-ugly gstreamer1-plugin-libav ffmpegthumbs
+if rpm -q libdvdcss >/dev/null 2>&1; then echo "::error::libdvdcss must not be in the image"; exit 1; fi
 if rpm -q ffmpeg-free >/dev/null 2>&1; then
     echo "::error::ffmpeg-free is still installed"; exit 1
 fi

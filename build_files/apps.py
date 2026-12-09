@@ -26,9 +26,11 @@ SOURCES = {
     "github-rpm": "newest RPM from a GitHub release (id = owner/repo, match = file pattern)",
     "flatpak": "installed from Flathub at first boot (id = app id)",
     "first-login": "installed per user at first login (id = known installer, see gladsheim-user-setup)",
+    "menu": "NOT in the image: the app menu offers it, gladsheim-app downloads it into the user's home on request (id = known recipe) – for apps we may not redistribute",
     "build-step": "handled by its own build step (step = script name); listed for the overview",
 }
 FIRST_LOGIN_IDS = {"claude-code"}
+MENU_IDS = {"claude-desktop", "vscode"}          # recipes in system_files/usr/bin/gladsheim-app
 APP_KEYS = {"name", "source", "id", "edition", "hardware", "repo", "match", "step", "icon"}
 SPIN_KEYS = {"image", "base", "fedora", "edition", "hardware"}
 
@@ -77,7 +79,7 @@ def load(root):
         src = a.get("source")
         if src and src not in SOURCES:
             errors.append(f"{where}: source '{src}' not one of {', '.join(SOURCES)}")
-        if src in ("rpm", "github-rpm", "flatpak", "first-login") and not a.get("id"):
+        if src in ("rpm", "github-rpm", "flatpak", "first-login", "menu") and not a.get("id"):
             errors.append(f"{where}: source {src} needs 'id'")
         if src == "github-rpm" and not a.get("match"):
             errors.append(f"{where}: source github-rpm needs 'match' (file name pattern)")
@@ -85,6 +87,8 @@ def load(root):
             errors.append(f"{where}: source build-step needs 'step'")
         if src == "first-login" and a.get("id") not in FIRST_LOGIN_IDS:
             errors.append(f"{where}: no first-login installer for '{a.get('id')}' (known: {', '.join(sorted(FIRST_LOGIN_IDS))})")
+        if src == "menu" and a.get("id") not in MENU_IDS:
+            errors.append(f"{where}: no menu recipe for '{a.get('id')}' (known: {', '.join(sorted(MENU_IDS))})")
         if a.get("edition") and a["edition"] not in EDITIONS:
             errors.append(f"{where}: edition '{a['edition']}' not one of {', '.join(EDITIONS)}")
         for hw in as_list(a.get("hardware", [])):
@@ -169,6 +173,8 @@ def main():
             (a for a in chosen if a["source"] == "flatpak"), key=lambda a: a["id"])))
         (out / "first-login.txt").write_text("".join(f"{a['id']}\n" for a in sorted(
             (a for a in chosen if a["source"] == "first-login"), key=lambda a: a["id"])))
+        (out / "menu.txt").write_text("".join(f"{a['id']}\n" for a in sorted(
+            (a for a in chosen if a["source"] == "menu"), key=lambda a: a["id"])))
         (out / "github-rpm.txt").write_text("".join(f"{a['id']} {a['match']}\n" for a in sorted(
             (a for a in chosen if a["source"] == "github-rpm"), key=lambda a: a["id"])))
         (out / "build-steps.txt").write_text("".join(f"{a['step']}\n" for a in sorted(

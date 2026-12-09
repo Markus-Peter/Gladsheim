@@ -11,6 +11,16 @@ chmod +x /usr/libexec/gladsheim-*
 install -Dm644 "${LISTS}/flatpak.txt"     /usr/share/gladsheim/flatpaks.txt
 install -Dm644 "${LISTS}/first-login.txt" /usr/share/gladsheim/first-login.txt
 install -Dm644 "${LISTS}/spin.env"        /usr/share/gladsheim/spin.env
+install -Dm644 "${LISTS}/menu.txt"        /usr/share/gladsheim/menu.txt
+
+# Apps the image may not include (licences): "click to install" entries in
+# the app menu; gladsheim-app fetches them into the user's home on request.
+chmod +x /usr/bin/gladsheim-app
+/usr/bin/gladsheim-app write-menu /usr/share/applications < "${LISTS}/menu.txt"
+# …and nothing of them in the image itself
+for p in claude-desktop claude-desktop-unofficial code; do
+    if rpm -q "${p}" >/dev/null 2>&1; then echo "::error::${p} must not be in the image"; exit 1; fi
+done
 
 # --- /opt → /usr/lib/opt ----------------------------------------------------
 # On atomic systems /opt -> /var/opt, and /var is NOT updated by image updates.
@@ -84,6 +94,7 @@ if [[ -f /usr/lib/systemd/system/flatpak-add-fedora-repos.service ]]; then
 fi
 # Per-user setup at login (Claude Code CLI, …) for every user
 systemctl --global enable gladsheim-user-setup.service
+systemctl --global enable gladsheim-app-update.timer
 # Automatic updates: download + stage in the background, applied on the next
 # reboot you choose (never reboots on its own)
 if [[ -f /etc/rpm-ostreed.conf ]] && grep -qE '^#?AutomaticUpdatePolicy=' /etc/rpm-ostreed.conf; then

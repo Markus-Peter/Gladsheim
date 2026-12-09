@@ -1,0 +1,245 @@
+#!/usr/bin/bash
+# gladsheim-app – apps a public Gladsheim image may NOT include (their licences
+# don't allow redistribution), installed on request into the user's home,
+# straight from their publisher. The app menu (and the dock) shows them as
+# "… – click to install"; once installed, the real app takes that place.
+#
+#   gladsheim-app install <app> [--launch]   download and install (and start it)
+#   gladsheim-app remove <app>               back to the "click to install" entry
+#   gladsheim-app update [<app>|all]         newest version of installed apps
+#   gladsheim-app list                       app <TAB> installed version or "-"
+#
+# Apps: claude-desktop  Claude Desktop – AppImage of the community repackaging
+#                       github.com/aaddrick/claude-desktop-debian
+#       vscode          Visual Studio Code – Microsoft's own Linux build (tar.gz)
+#
+# Files: ~/.local/share/gladsheim/apps/<app>/ and <app>.version; the menu entry
+# ~/.local/share/applications/gladsheim-<app>.desktop has the same name as the
+# image's installer entry, so it replaces it for this user.
+# gladsheim-app-update.timer runs "update all" once a day.
+# (Build time only: gladsheim-app write-menu <dir> < menu.txt writes the
+# installer entries into the image.)
+set -euo pipefail
+
+DATA=${XDG_DATA_HOME:-$HOME/.local/share}
+DIR=${DATA}/gladsheim/apps
+DESK=${DATA}/applications
+BIN=${HOME}/.local/bin
+ALL=(claude-desktop vscode)
+QUIET=0
+
+die() { echo "gladsheim-app: $*" >&2; notify "Gladsheim apps" "$*"; exit 1; }
+
+notify() { # <title> <text> – in the notification area, also when started from the menu
+    [[ ${QUIET} == 1 ]] && { echo "$1: $2"; return 0; }
+    busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications \
+        org.freedesktop.Notifications Notify 'susssasa{sv}i' \
+        Gladsheim 0 system-software-install "$1" "$2" 0 0 5000 >/dev/null 2>&1 || true
+    echo "$1: $2"
+}
+
+title() {
+    case $1 in
+        claude-desktop) echo "Claude Desktop" ;;
+        vscode)         echo "Visual Studio Code" ;;
+        *)              die "unknown app '$1' (known: ${ALL[*]})" ;;
+    esac
+}
+
+installed_version() { cat "${DIR}/$1.version" 2>/dev/null || echo "-"; }
+
+refresh_menu() {
+    command -v update-desktop-database >/dev/null && update-desktop-database "${DESK}" 2>/dev/null || true
+    command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+}
+
+# --- Recipes: latest_<app> prints "<version> <url> [sha256]"; place_<app>
+#     installs a downloaded file into <new dir> --------------------------------
+
+latest_claude-desktop() {
+    local json tag url
+    json=$(curl -fsSL --max-time 30 https://api.github.com/repos/aaddrick/claude-desktop-debian/releases/latest) \
+        || die "GitHub could not be reached"
+    tag=$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' <<< "${json}" | head -n1)
+    url=$(grep -oE '"browser_download_url": *"[^"]+"' <<< "${json}" | cut -d'"' -f4 \
+          | grep -E '(amd64|x86_64)\.AppImage$' | head -n1 || true)
+    [[ -n ${tag} && -n ${url} ]] || die "no Claude Desktop AppImage in the latest release"
+    echo "${tag} ${url}"
+}
+
+place_claude-desktop() { # <file> <new dir>
+    chmod +x "$1"
+    # Unpacked once, so it runs without FUSE and starts faster
+    (cd "$(dirname "$1")" && "$1" --appimage-extract >/dev/null)
+    mv "$(dirname "$1")/squashfs-root" "$2"
+    test -x "$2/AppRun"
+}
+
+desktop_claude-desktop() { # <app dir>
+    local emb wm icon
+    emb=$(find "$1" -maxdepth 1 -name '*.desktop' | head -n1)
+    wm=$(sed -n 's/^StartupWMClass=//p' "${emb}" 2>/dev/null | head -n1)
+    icon=$(find "$1" -maxdepth 1 -name '*.png' | head -n1)
+    cat <<EOF
+[Desktop Entry]
+Type=Application
+Name=Claude Desktop
+Comment=Claude Desktop for Linux (community repackaging, installed by gladsheim-app)
+Exec="$1/AppRun" %u
+Icon=${icon:-claude}
+Terminal=false
+Categories=Network;Utility;
+MimeType=x-scheme-handler/claude;
+StartupWMClass=${wm:-Claude}
+EOF
+}
+
+latest_vscode() {
+    local json ver url sha
+    json=$(curl -fsSL --max-time 30 https://update.code.visualstudio.com/api/update/linux-x64/stable/latest) \
+        || die "Microsoft's update server could not be reached"
+    ver=$(sed -n 's/.*"productVersion": *"\([^"]*\)".*/\1/p' <<< "${json}")
+    url=$(sed -n 's/.*"url": *"\([^"]*\)".*/\1/p' <<< "${json}")
+    sha=$(sed -n 's/.*"sha256hash": *"\([^"]*\)".*/\1/p' <<< "${json}")
+    [[ -n ${ver} && -n ${url} ]] || die "no VS Code download found"
+    echo "${ver} ${url} ${sha}"
+}
+
+place_vscode() { # <file> <new dir>
+    mkdir -p "$2"
+    tar -xzf "$1" -C "$2" --strip-components=1
+    test -x "$2/code"
+    mkdir -p "${BIN}"
+    ln -sfn "${DIR}/vscode/bin/code" "${BIN}/code"
+}
+
+desktop_vscode() { # <app dir>
+    cat <<EOF
+[Desktop Entry]
+Type=Application
+Name=Visual Studio Code
+GenericName=Text Editor
+Comment=Microsoft's VS Code, installed by gladsheim-app
+Exec="$1/code" %F
+Icon=$1/resources/app/resources/linux/code.png
+Terminal=false
+Categories=Development;IDE;TextEditor;
+MimeType=text/plain;inode/directory;application/x-code-workspace;x-scheme-handler/vscode;
+StartupWMClass=Code
+Actions=new-empty-window;
+
+[Desktop Action new-empty-window]
+Name=New Empty Window
+Exec="$1/code" --new-window %F
+EOF
+}
+
+# --- Actions --------------------------------------------------------------------
+
+install_app() { # <app> <force: 0|1>
+    local app=$1 force=$2 name info ver url sha tmp file
+    name=$(title "${app}")
+    info=$("latest_${app}")
+    read -r ver url sha <<< "${info}"
+    if [[ ${force} == 0 && $(installed_version "${app}") == "${ver}" ]]; then
+        echo "${name} ${ver} is up to date"
+        return 0
+    fi
+    notify "${name}" "Downloading ${ver} …"
+    mkdir -p "${DIR}" "${DESK}"
+    tmp=$(mktemp -d "${DIR}/.download-XXXXXX")
+    trap 'rm -rf "${tmp}"' RETURN
+    file=${tmp}/$(basename "${url%%\?*}")
+    curl -fL --retry 3 --max-time 1800 -o "${file}" "${url}" || die "${name}: download failed"
+    if [[ -n ${sha:-} ]]; then
+        echo "${sha}  ${file}" | sha256sum -c --quiet - || die "${name}: checksum does not match"
+    fi
+    "place_${app}" "${file}" "${tmp}/new"
+    # Swap in the new version; a running copy keeps its open files
+    rm -rf "${DIR}/${app}.old"
+    [[ -d ${DIR}/${app} ]] && mv "${DIR}/${app}" "${DIR}/${app}.old"
+    mv "${tmp}/new" "${DIR}/${app}"
+    rm -rf "${DIR}/${app}.old"
+    "desktop_${app}" "${DIR}/${app}" > "${DESK}/gladsheim-${app}.desktop"
+    echo "${ver}" > "${DIR}/${app}.version"
+    if [[ ${app} == claude-desktop ]] && command -v xdg-mime >/dev/null; then
+        xdg-mime default gladsheim-claude-desktop.desktop x-scheme-handler/claude || true
+    fi
+    refresh_menu
+    QUIET=0 notify "${name}" "Version ${ver} is installed."
+}
+
+remove_app() {
+    local app=$1
+    title "${app}" >/dev/null
+    rm -rf "${DIR:?}/${app}" "${DIR}/${app}.version" "${DESK}/gladsheim-${app}.desktop"
+    if [[ ${app} == vscode && -L ${BIN}/code && $(readlink "${BIN}/code") == "${DIR}/vscode/"* ]]; then
+        rm -f "${BIN}/code"
+    fi
+    refresh_menu
+    echo "$(title "${app}") removed"
+}
+
+write_menu() { # <dir> – build time: the "click to install" entries
+    local out=$1 app
+    mkdir -p "${out}"
+    while read -r app; do
+        [[ -n ${app} ]] || continue
+        case ${app} in
+            claude-desktop) cats="Network;Utility;" ;;
+            vscode)         cats="Development;IDE;TextEditor;" ;;
+            *) echo "unknown menu app ${app}" >&2; exit 1 ;;
+        esac
+        cat > "${out}/gladsheim-${app}.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$(title "${app}")
+Comment=Not installed yet – click to download it into your home folder
+Exec=gladsheim-app install ${app} --launch
+Icon=system-software-install
+Terminal=false
+Categories=${cats}
+EOF
+        echo "menu entry: ${out}/gladsheim-${app}.desktop"
+    done
+}
+
+launch() { # <app>
+    local exec
+    exec=$(sed -n 's/^Exec=//p' "${DESK}/gladsheim-$1.desktop" | head -n1 | sed 's/ %[a-zA-Z]//g')
+    eval "setsid -f ${exec} >/dev/null 2>&1"
+}
+
+cmd=${1:-}; shift || true
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/gladsheim-app.lock"
+case ${cmd} in
+    install)
+        app=${1:?usage: gladsheim-app install <app> [--launch]}
+        title "${app}" >/dev/null
+        flock -w 600 9 || die "another gladsheim-app is still running"
+        install_app "${app}" 1
+        [[ ${2:-} == --launch ]] && launch "${app}"
+        ;;
+    remove)
+        flock -w 600 9 || die "another gladsheim-app is still running"
+        remove_app "${1:?usage: gladsheim-app remove <app>}"
+        ;;
+    update)
+        flock -n 9 || exit 0
+        [[ ${1:-all} == all ]] && apps=("${ALL[@]}") || apps=("$1")
+        [[ -t 1 ]] || QUIET=1          # from the timer: no "downloading" pop-ups
+        for app in "${apps[@]}"; do
+            [[ $(installed_version "${app}") == - ]] && continue
+            install_app "${app}" 0 || echo "${app}: update failed"
+        done
+        ;;
+    list)
+        for app in "${ALL[@]}"; do printf '%s\t%s\n' "${app}" "$(installed_version "${app}")"; done
+        ;;
+    write-menu)
+        write_menu "${1:?usage: gladsheim-app write-menu <dir> < menu.txt}"
+        ;;
+    *)
+        sed -n '2,22p' "$0"; exit 1
+        ;;
+esac

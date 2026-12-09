@@ -278,3 +278,27 @@ the screensaver binary the desktop froze at idle.
 **Ideas worth carrying over to Gladsheim:** a `gladsheim-doctor` (live check +
 build audit), a `CLAUDE.md` for Claude Code running inside the system, a
 `docs/test.md` per release candidate.
+
+## Licences – what a public image may contain (decisions 2026-12-09)
+
+Shared with Starhaven (project "Linux immutable", doc
+`claude/icon-licences-and-rules.md`). Not legal advice; check with a lawyer
+before publishing.
+
+- **Nothing whose licence forbids redistribution goes into the image.**
+  Claude Desktop (Anthropic, proprietary – also as the community repackaging)
+  and Microsoft's VS Code are **menu installs**: the image only ships a
+  "click to install" entry, `gladsheim-app` downloads the app from its
+  publisher into the user's home on request and updates it daily. App notes:
+  `source: menu`. 60-system.sh fails the build if such a package is in the
+  image. Same for Google Chrome and similar, should they ever come up.
+- **Codecs:** full ffmpeg/GStreamer (H.264/H.265 are patent-encumbered) stay in
+  the image – common practice in uBlue images, accepted. **libdvdcss stays
+  out** (circumvents DVD copy protection, RPM Fusion's "tainted" repo).
+- **Icons:** never recolour or reshape a brand's logo (Firefox, Steam, VS Code,
+  Signal …) – original icon or none. Own drawings only for generic functions.
+  Track source and licence per icon.
+- The dock/menu entry name stays the same before and after a menu install
+  (`gladsheim-<app>.desktop`; the user's copy overrides the image's), so a
+  pinned dock icon installs first and launches afterwards.
+

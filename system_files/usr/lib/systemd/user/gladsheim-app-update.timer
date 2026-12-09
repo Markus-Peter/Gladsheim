@@ -1,0 +1,11 @@
+[Unit]
+Description=Gladsheim: update apps installed with gladsheim-app once a day
+
+[Timer]
+OnStartupSec=15min
+OnUnitActiveSec=1d
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
