@@ -166,6 +166,10 @@ install_app() { # <app> <force: 0|1>
         xdg-mime default gladsheim-claude-desktop.desktop x-scheme-handler/claude || true
     fi
     refresh_menu
+    # VS Code gets the current Gladsheim colours (a generated colour theme)
+    if [[ ${app} == vscode ]] && command -v gladsheim-theme >/dev/null; then
+        gladsheim-theme apps >/dev/null 2>&1 || true
+    fi
     QUIET=0 notify "${name}" "Version ${ver} is installed."
 }
 

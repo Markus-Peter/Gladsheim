@@ -144,7 +144,18 @@ project doc `claude/palettes-from-valhalla.md`).
   console and disk prompt, X11 `00-keyboard.conf` for the login screen,
   `LANG=en_US.UTF-8`. Machines with their own setting keep it. **[in Gladsheim]**
 - Nautilus previews need thumbnailers: `glycin-thumbnailer` (images), `papers`
-  (PDF), video; the build checked one exists for PNG, PDF, MP4. **[later]**
+  (PDF), video; the build checked one exists for PNG, PDF, MP4. **[in Gladsheim]**
+  (15-files.sh: glycin-thumbnailer, papers-thumbnailer, ffmpegthumbnailer;
+  Dolphin's KIO thumbnailers don't work for Nautilus)
+- **Nautilus on Plasma** (Gladsheim, 2026-12-10): Dolphin removed (guarded –
+  only `dolphin*` may disappear), Nautilus default for `inode/directory` in
+  `/etc/xdg/kde-mimeapps.list` + `mimeapps.list`; it provides
+  `org.freedesktop.FileManager1`, so "show in folder" from other apps lands
+  there. KDE's file dialogs are KIO's own, not Dolphin – unaffected. Mounts made
+  in Nautilus (gvfs) aren't visible in KDE dialogs (KIO) and vice versa; the
+  trash is shared. One indexer only: LocalSearch on (started with
+  `plasma-workspace.target`), Baloo off via `/etc/xdg/baloofilerc` – Baloo
+  can't be removed, Plasma links against it. **[to verify in the VM]**
 - Firewall: firewalld (not ufw); port 22 closed by default. **[later]**
 
 ## 5. Branding and trademarks
@@ -301,4 +312,10 @@ before publishing.
 - The dock/menu entry name stays the same before and after a menu install
   (`gladsheim-<app>.desktop`; the user's copy overrides the image's), so a
   pinned dock icon installs first and launches afterwards.
-
+- **Firefox ignores KDE's colours** (own theme, only dark/light). The palette
+  goes into `chrome/userChrome.css` + `userContent.css` per profile (marked
+  block, written by gladsheim-theme; a user path unit catches new profiles);
+  Firefox reads them only with `toolkit.legacyUserProfileCustomizations.stylesheets`,
+  set as a default in `/etc/firefox/policies/policies.json`. Colours via CSS
+  variables only – no layout changes, logo untouched. Same file sets Firefox
+  Home instead of Fedora's start page (2026-12-10). **[to verify in the VM]**

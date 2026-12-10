@@ -37,12 +37,51 @@ test -f "/usr/share/color-schemes/${DEFAULT_ID}.colors"
 # --- KDE shell --------------------------------------------------------------------
 bash /tmp/kde-shell/install.sh /
 for f in /usr/bin/gladsheim-theme /usr/bin/gladsheim-layout /usr/bin/gladsheim-buttons \
+         /usr/libexec/gladsheim-theme-apps /usr/lib/systemd/user/gladsheim-theme-apps.path \
          /usr/bin/gladsheim-caffeine /usr/bin/gladsheim-remind /usr/bin/gladsheim-tiling \
          /usr/libexec/gladsheim-first-look /usr/share/gladsheim/layouts/top.js \
          /usr/share/gladsheim/layouts/bottom.js /etc/xdg/autostart/gladsheim-first-look.desktop \
          /usr/share/plasma/plasmoids/org.gladsheim.center/metadata.json; do
     test -e "${f}"
 done
+
+# --- Firefox: allow the theme's colour file, Firefox's own start page -------------
+# Firefox ignores the KDE colours; gladsheim-theme (KDE shell) writes the
+# palette into userChrome.css/userContent.css of each profile, which Firefox
+# only reads with this pref. Home page: Firefox Home instead of Fedora's start
+# page ("based on Fedora", not Fedora). Both only defaults – users can change.
+# (python3: also needed at run time by gladsheim-theme-apps)
+dnf5 -y install --setopt=install_weak_deps=False python3
+if rpm -q firefox >/dev/null 2>&1; then
+    install -d /etc/firefox/policies
+    cat > /etc/firefox/policies/policies.json <<'EOF'
+{
+  "policies": {
+    "Preferences": {
+      "toolkit.legacyUserProfileCustomizations.stylesheets": { "Value": true, "Status": "default" },
+      "browser.startup.homepage": { "Value": "about:home", "Status": "default" }
+    }
+  }
+}
+EOF
+    python3 -m json.tool /etc/firefox/policies/policies.json >/dev/null
+    # A policies.json in Firefox's distribution folder would win – merge into it
+    for d in /usr/lib64/firefox/distribution /usr/lib/firefox/distribution; do
+        if [[ -f ${d}/policies.json ]]; then
+            python3 - "${d}/policies.json" /etc/firefox/policies/policies.json <<'PY'
+import json, sys
+dist, ours = sys.argv[1], sys.argv[2]
+a = json.load(open(dist)); b = json.load(open(ours))
+prefs = a.setdefault("policies", {}).setdefault("Preferences", {})
+prefs.update(b["policies"]["Preferences"])
+json.dump(a, open(dist, "w"), indent=2)
+print("merged into", dist)
+PY
+        fi
+    done
+else
+    echo "::warning::Firefox not in the image – no Firefox policies written"
+fi
 
 # --- Kröhnkite: automatic tiling, off until switched on ---------------------------
 # Built in the Containerfile's "krohnkite" stage (pinned commit, see
