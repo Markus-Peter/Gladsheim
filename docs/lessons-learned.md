@@ -235,6 +235,14 @@ project doc `claude/palettes-from-valhalla.md`).
   installer (Anaconda) setting, not an image setting.
 - **[open] ISO branding:** no Fedora logo/wordmark in installer, boot menu and
   splash; Fedora attribution per the trademark guidelines.
+- **First user on first boot (Markus, 2026-12-10 – keep for the ISO):** the
+  installed system needs a way to create the first user at first boot.
+  Fedora 45 KDE ships **plasma-setup**, KDE's own first-run assistant for a
+  machine without a user (it runs through SDDM autologin as user
+  `plasma-setup`). Look at it for the Gladsheim ISO, as an alternative to
+  Anaconda's user page – Gladsheim currently switches its autologin off
+  (docs/next-build.md), so the ISO build must turn it back on only for the
+  first boot. **[later]** (ISO)
 - For a live session that should open the installer: autologin into the live
   user + an "Install" menu entry that is gone after installing (Hyprland plan).
 - ROG ISO: extra boot entries to test sleep variants.
