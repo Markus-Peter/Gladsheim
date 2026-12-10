@@ -7,7 +7,8 @@ German keyboard; English system language).
 
 **Read `docs/lessons-learned.md` before changing the build.** It holds what the
 four Valhalla repos found out (TUXEDO drivers, SELinux, signing, ISO, GRUB, …).
-When you solve something new, add it there.
+When you solve something new, add it there. **Check `docs/next-build.md`**:
+small changes queued to ride along with the next build.
 
 ## Working rules (Markus)
 
