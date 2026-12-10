@@ -38,6 +38,8 @@ test -f "/usr/share/color-schemes/${DEFAULT_ID}.colors"
 bash /tmp/kde-shell/install.sh /
 for f in /usr/bin/gladsheim-theme /usr/bin/gladsheim-layout /usr/bin/gladsheim-buttons \
          /usr/libexec/gladsheim-theme-apps /usr/lib/systemd/user/gladsheim-theme-apps.path \
+         /usr/libexec/gladsheim-clip-to-jdownloader \
+         /usr/lib/systemd/user/plasma-workspace.target.wants/gladsheim-clip-to-jdownloader.service \
          /usr/bin/gladsheim-caffeine /usr/bin/gladsheim-remind /usr/bin/gladsheim-tiling \
          /usr/libexec/gladsheim-first-look /usr/share/gladsheim/layouts/top.js \
          /usr/share/gladsheim/layouts/bottom.js /etc/xdg/autostart/gladsheim-first-look.desktop \

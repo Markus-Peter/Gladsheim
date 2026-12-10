@@ -327,3 +327,11 @@ before publishing.
   set as a default in `/etc/firefox/policies/policies.json`. Colours via CSS
   variables only – no layout changes, logo untouched. Same file sets Firefox
   Home instead of Fedora's start page (2026-12-10). **[to verify in the VM]**
+- **Clipboard and X11 apps on KDE:** KWin passes the clipboard to XWayland
+  apps only while one of them has focus (intentional, KDE bug 470175 / 489103);
+  GNOME passes it always. So background clipboard monitors in X11 apps
+  (JDownloader) work on GNOME but not on KDE. Gladsheim's fix:
+  `gladsheim-clip-to-jdownloader` (KDE shell) listens to Klipper over D-Bus and
+  sends copied links to JDownloader's Click'n'Load port 9666 (2026-12-11).
+  **[to verify in the VM]**
+
