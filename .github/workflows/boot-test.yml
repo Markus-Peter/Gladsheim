@@ -43,15 +43,18 @@ jobs:
 
   boot:
     name: boot in a VM
-    runs-on: ubuntu-24.04
+    # Same runner + disk clean-up as Starhaven's boot test: the bootc setup action
+    # installs Ubuntu 26.04 packages and broke on ubuntu-24.04 (dangling /lib32
+    # after jlumbroso/free-disk-space, first run 2026-12-11).
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     permissions:
       packages: read
     steps:
       - name: Free up disk space
-        uses: jlumbroso/free-disk-space@v1.3.1
+        uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
         with:
-          tool-cache: true
+          skip-if-available: "40"
 
       - name: Set up bootc tooling (podman, bcvk, libvirt)
         uses: bootc-dev/actions/bootc-ubuntu-setup@c78abd4fc030553decd311b30e2a12694b9ce82d
