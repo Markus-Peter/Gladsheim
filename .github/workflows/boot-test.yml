@@ -118,27 +118,32 @@ jobs:
           systemctl --failed --no-pager --no-legend
           echo "=== end"
           REPORT
+          # Started by a timer, not as part of the boot – so the boot can finish
+          # and systemd-analyze can measure it.
           cat > /tmp/ctx/gladsheim-ci-report.service <<'UNIT'
           [Unit]
           Description=CI boot report
-          After=graphical.target multi-user.target
           [Service]
           Type=oneshot
-          # give the boot and the login screen time to settle, like a person would
-          ExecStartPre=/usr/bin/sleep 120
           ExecStart=/usr/bin/bash /usr/libexec/gladsheim-ci-report.sh
           ExecStartPost=-/usr/bin/systemctl --no-block poweroff
           StandardOutput=journal
           SyslogIdentifier=ci-report
           TimeoutStartSec=600
+          UNIT
+          cat > /tmp/ctx/gladsheim-ci-report.timer <<'UNIT'
+          [Unit]
+          Description=CI boot report, 3 minutes after boot
+          [Timer]
+          OnBootSec=180
           [Install]
-          WantedBy=multi-user.target
+          WantedBy=timers.target
           UNIT
           cat > /tmp/ctx/Containerfile <<EOF
           FROM ${IMAGE}:${{ inputs.tag }}
           COPY report.sh /usr/libexec/gladsheim-ci-report.sh
-          COPY gladsheim-ci-report.service /usr/lib/systemd/system/gladsheim-ci-report.service
-          RUN systemctl enable gladsheim-ci-report.service
+          COPY gladsheim-ci-report.service gladsheim-ci-report.timer /usr/lib/systemd/system/
+          RUN systemctl enable gladsheim-ci-report.timer
           EOF
           podman build -t localhost/gladsheim-ci-test /tmp/ctx
 
