@@ -1,0 +1,16 @@
+# Editions standard and dx (enabled by 67-gpu-memory.sh; not in mini): on a
+# machine whose only GPU is an integrated AMD one, let the GPU use more of the
+# RAM for local AI models (gladsheim-gpu-memory auto). Once per machine: a later
+# `set` or `reset` by the user is never overwritten. The value applies from the
+# next boot.
+[Unit]
+Description=Gladsheim: GPU memory default for integrated AMD GPUs
+ConditionPathExists=!/var/lib/gladsheim/gpu-memory-auto.done
+After=local-fs.target rpm-ostreed.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/gladsheim-gpu-memory auto --first-boot
+
+[Install]
+WantedBy=multi-user.target

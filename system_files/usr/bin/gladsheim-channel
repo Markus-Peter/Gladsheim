@@ -1,0 +1,61 @@
+#!/usr/bin/bash
+# gladsheim-channel – which release channel this machine follows.
+#
+#   gladsheim-channel            same as status
+#   gladsheim-channel status     the image and channel the system booted from
+#   gladsheim-channel dev        every green build (daily) – for testing in VMs
+#   gladsheim-channel testing    builds Markus picked as candidates
+#   gladsheim-channel stable     builds that ran about a week on real hardware
+#
+# Switching downloads the newest image of that channel and boots it at the next
+# restart; the current image stays as the second boot entry (and
+# `sudo bootc rollback` goes back). Automatic background updates then follow
+# the new channel. `latest` is the old name and follows stable.
+set -euo pipefail
+
+# shellcheck source=/dev/null
+source /usr/share/gladsheim/spin.env          # SPIN=gladsheim-tuxedo-mini …
+REGISTRY=ghcr.io/markus-peter
+
+booted_ref() {
+    bootc status --format json 2>/dev/null \
+        | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print((s.get("booted") or {}).get("image",{}).get("image",{}).get("image",""))'
+}
+staged_ref() {
+    bootc status --format json 2>/dev/null \
+        | python3 -c 'import json,sys; s=json.load(sys.stdin)["status"]; print(((s.get("staged") or {}).get("image") or {}).get("image",{}).get("image",""))'
+}
+
+status() {
+    local ref tag staged
+    ref=$(booted_ref)
+    tag=${ref##*:}
+    [[ ${ref} == *:* ]] || tag=latest
+    case ${tag} in
+        latest) echo "Channel: stable (via the old tag \"latest\")" ;;
+        dev|testing|stable) echo "Channel: ${tag}" ;;
+        *) echo "Channel: none – pinned to ${tag}" ;;
+    esac
+    echo "Image:   ${ref:-unknown}"
+    grep -E '^(VERSION|IMAGE_VERSION)=' /usr/lib/os-release | sed 's/^/         /'
+    staged=$(staged_ref)
+    [[ -n ${staged} ]] && echo "Next boot: ${staged}"
+    return 0
+}
+
+switch() {
+    local channel=$1
+    if (( EUID != 0 )); then
+        exec sudo "$0" "$@"
+    fi
+    echo "Switching to ${REGISTRY}/${SPIN}:${channel} …"
+    bootc switch --enforce-container-sigpolicy "${REGISTRY}/${SPIN}:${channel}"
+    echo "Done. The ${channel} image starts with the next reboot; the current one stays in the boot menu."
+}
+
+case ${1:-status} in
+    status) status ;;
+    dev|testing|stable) switch "$1" ;;
+    -h|--help|help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) echo "usage: gladsheim-channel [status|dev|testing|stable]" >&2; exit 2 ;;
+esac

@@ -20,6 +20,9 @@ small changes queued to ride along with the next build.
   attempts; after the 5th, stop and decide together (Markus, 2026-12-08).
 - Few outside dependencies, pinned with checksums (exception: Claude Desktop).
 - The look starts from scratch: don't bring back the Valhalla icon sets.
+- Release channels: CI only ever pushes `dev`; `testing`/`stable`/`latest`
+  only through promote.yml. The ISO installs `:stable`. Keep `ID=fedora` and
+  `VERSION_ID=45` in os-release.
 - Licences: nothing that may not be redistributed goes into the image
   (Claude Desktop, VS Code → `source: menu`, installed by `gladsheim-app`);
   no libdvdcss; never recolour brand logos. See lessons-learned "Licences".
@@ -36,7 +39,9 @@ small changes queued to ride along with the next build.
 | `build_files/steps/*.sh` | in order; each step reads `/lists/spin.env` and skips what isn't for its spin |
 | `build_files/versions.env` | pinned commits of the themes and KDE-shell repos – bump to take over their changes |
 | `system_files/` | copied 1:1 into the image |
-| `.github/workflows/build.yml` | plan (checks notes, builds the matrix) → one build job per spin → rechunk → push → sign |
+| `.github/workflows/build.yml` | plan (checks notes, builds the matrix) → one build job per spin → rechunk → push `dev` + version + SHA tags → sign |
+| `.github/workflows/promote.yml` | by hand: retag a build's digest to `testing` / `stable` (+ `latest`) |
+| `.github/workflows/boot-test.yml` | by hand: boot a published tag in a VM, report boot time, failed units, errors |
 
 Editions: `mini` ⊂ `standard` ⊂ `dx` – an app note's `edition` is the lowest
 edition that includes it. Hardware: `amd`, `nvidia`, `rog`, `tuxedo`, or `all`.

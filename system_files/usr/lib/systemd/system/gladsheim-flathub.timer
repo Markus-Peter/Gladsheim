@@ -1,0 +1,10 @@
+[Unit]
+Description=Gladsheim: Flathub setup and the spin's Flatpaks, after the boot
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=6h
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target

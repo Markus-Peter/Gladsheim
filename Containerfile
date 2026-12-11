@@ -29,7 +29,10 @@ FROM quay.io/fedora-ostree-desktops/${BASE}:${FEDORA_VERSION}
 
 ARG SPIN
 ARG IMAGE_VENDOR=markus-peter
+# Fedora major + build date (set by CI; "dev" for local builds)
+ARG IMAGE_VERSION=dev
 LABEL org.opencontainers.image.description="Gladsheim – Fedora Atomic KDE (${SPIN})" \
+      org.opencontainers.image.version="${IMAGE_VERSION}" \
       org.opencontainers.image.source="https://github.com/Markus-Peter/Gladsheim" \
       containers.bootc="1"
 
@@ -39,6 +42,6 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache/libdnf5 \
     --mount=type=tmpfs,dst=/tmp \
     --mount=type=secret,id=GITHUB_TOKEN \
-    IMAGE_VENDOR="${IMAGE_VENDOR}" /ctx/build_files/build.sh
+    IMAGE_VENDOR="${IMAGE_VENDOR}" IMAGE_VERSION="${IMAGE_VERSION}" /ctx/build_files/build.sh
 
 RUN bootc container lint

@@ -12,7 +12,7 @@ on:
     inputs:
       tag:
         description: "Image tag to test"
-        default: latest
+        default: dev
       compare_with:
         description: "Older tag to compare packages with (e.g. 45.20261209; empty = skip)"
         default: ""

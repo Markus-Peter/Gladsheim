@@ -8,6 +8,6 @@ After=network-online.target flatpak-add-fedora-repos.service
 Type=oneshot
 ExecStart=/usr/libexec/gladsheim-flathub
 TimeoutStartSec=30min
-
-[Install]
-WantedBy=multi-user.target
+Nice=10
+# Started by gladsheim-flathub.timer (2 min after boot, then every 6 h until
+# done) – not part of the boot

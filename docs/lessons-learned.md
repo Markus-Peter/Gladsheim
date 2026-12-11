@@ -220,8 +220,10 @@ project doc `claude/palettes-from-valhalla.md`).
 - **Anaconda showed no disks:** blivet only recommends its libblockdev plugins;
   with weak deps off install them explicitly. **[later]**
 - The installer installs the **container image from ghcr.io** (needs internet),
-  not a copy of the live system. Afterwards turn on signature checks:
-  `sudo bootc switch --enforce-container-sigpolicy ghcr.io/markus-peter/<image>:latest`.
+  not a copy of the live system – Gladsheim's ISO installs the **`:stable`**
+  channel (release channels, 2026-12-11), never `:dev`/`:latest`. Afterwards
+  turn on signature checks:
+  `sudo bootc switch --enforce-container-sigpolicy ghcr.io/markus-peter/<image>:stable`.
 - The live session must not update itself in the background.
 - ISO testing in a VM needs **UEFI firmware** (OVMF).
 - Pull the image into root's Podman storage before Titanoboa runs.
@@ -347,4 +349,30 @@ before publishing.
 - The F45 wallpaper has `images` and `images_dark`: Plasma shows the dark
   picture with a dark colour scheme and the light one with a light scheme – the
   desktop background changes with the theme's dark/light mode.
+
+## Release channels and versions (2026-12-11, same as Starhaven)
+
+- CI pushes each green build only to **`dev`**, plus permanent tags: the
+  version `45.YYYYMMDD` (`.1`, `.2` … for more builds that day) and the commit
+  SHA. `testing`, `stable` (and `latest`, which follows stable from the first
+  promotion on) are set only by **`promote.yml`**: retagging by digest with
+  `skopeo copy`, `cosign verify` afterwards – nothing is rebuilt or re-signed.
+  `stable` only from a digest that was `testing` (permanent tag
+  `tested-<12 hex>`).
+- Machines follow the tag they booted from (bootc + staged automatic updates);
+  `gladsheim-channel dev|testing|stable` switches (staged, next reboot).
+- os-release: `VERSION="45.YYYYMMDD alpha"`, `IMAGE_VERSION`, PRETTY_NAME with
+  the date version; **`ID=fedora` and `VERSION_ID=45` stay** (dnf, repos).
+  Milestone word in VERSION until 1.0 (now alpha). OCI label
+  `org.opencontainers.image.version`.
+- Later: a clean-up rule for old builds that only ever were `dev`.
+
+## GPU memory for local AI (2026-12-11)
+
+- `ttm.pages_limit` (4 KiB pages) raises how much RAM an integrated AMD GPU may
+  borrow; kernel default is half the RAM. Gladsheim's initramfs carries the GPU
+  driver (Plymouth), so ttm reads its options before the real /etc exists – the
+  value is a **local kernel argument** (rpm-ostree kargs), not /etc/modprobe.d
+  as in Starhaven (which keeps ttm out of its initramfs). The build decides
+  with `lsinitrd` and records it. Details: apps/GPU Memory for AI.md.
 

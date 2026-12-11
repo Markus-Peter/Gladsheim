@@ -106,11 +106,26 @@ jobs:
       - name: Lowercase registry
         run: echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> "$GITHUB_ENV"
 
+      # Release channels: a build goes only to `dev`, plus permanent tags for this
+      # build – the version (Fedora major + date, `.1`, `.2` … for more builds
+      # that day) and the commit. `testing`, `stable` and `latest` are set only
+      # by promote.yml (retagging by digest).
       - name: Tags
         id: tags
         run: |
-          DATE=$(date -u +%Y%m%d)
-          echo "tags=latest ${{ matrix.fedora }} ${{ matrix.fedora }}.${DATE}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          base=${{ matrix.fedora }}.$(date -u +%Y%m%d)
+          version=${base}; n=0
+          while skopeo inspect --raw "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}:${version}" >/dev/null 2>&1; do
+            n=$((n + 1)); version=${base}.${n}
+          done
+          tags="dev ${version} ${GITHUB_SHA}"
+          for t in ${tags}; do
+            case ${t} in latest|testing|stable) echo "::error::CI must not push ${t}"; exit 1 ;; esac
+          done
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          echo "Version ${version}, tags: ${tags}"
 
       # Root Podman, so the rechunk step below can read the image
       - name: Build image
@@ -124,6 +139,7 @@ jobs:
             --build-arg BASE=${{ matrix.base }} \
             --build-arg FEDORA_VERSION=${{ matrix.fedora }} \
             --build-arg IMAGE_VENDOR=${{ github.repository_owner }} \
+            --build-arg IMAGE_VERSION=${{ steps.tags.outputs.version }} \
             -f Containerfile -t localhost/${IMAGE_NAME}:raw .
           rm -f "${RUNNER_TEMP}/gh_token"
 
@@ -146,6 +162,7 @@ jobs:
           echo "Layers after:  $(sudo podman image inspect localhost/${IMAGE_NAME}:chunked --format '{{len .RootFS.Layers}}')"
           sudo podman image inspect localhost/${IMAGE_NAME}:chunked --format '{{index .Labels "containers.bootc"}}' > /tmp/bootc-label
           grep -qx 1 /tmp/bootc-label
+          echo "Version label: $(sudo podman image inspect localhost/${IMAGE_NAME}:chunked --format '{{index .Labels "org.opencontainers.image.version"}}')"
           sudo podman rmi localhost/${IMAGE_NAME}:raw
 
       - name: Push image

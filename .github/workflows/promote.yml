@@ -1,0 +1,104 @@
+name: Promote
+
+# Moves a build to the next release channel by retagging its digest – nothing is
+# rebuilt or re-signed (the cosign signature belongs to the digest).
+#   dev      every green build (pushed by build.yml)
+#   testing  a dev build Markus picks
+#   stable   a testing build after about a week on real hardware; `latest` follows
+# Only digests that were promoted to testing before may become stable: each
+# testing promotion leaves a permanent tag `tested-<first 12 hex of the digest>`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      spin:
+        description: "Image (spin)"
+        type: choice
+        options: [gladsheim-tuxedo-mini]
+        default: gladsheim-tuxedo-mini
+      from:
+        description: "Tag or digest to promote (e.g. dev, 45.20261211, sha256:…)"
+        required: true
+        default: dev
+      to:
+        description: "Channel"
+        type: choice
+        options: [testing, stable]
+        default: testing
+      dry_run:
+        description: "Only check and show what would happen"
+        type: boolean
+        default: false
+
+concurrency:
+  group: promote-${{ inputs.spin }}
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/markus-peter/${{ inputs.spin }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Log in
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${GH_TOKEN}" | skopeo login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Resolve the digest and check the rules
+        id: plan
+        env:
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: |
+          set -euo pipefail
+          if [[ ${FROM} == sha256:* ]]; then ref="${IMAGE}@${FROM}"; else ref="${IMAGE}:${FROM}"; fi
+          digest=$(skopeo inspect --format '{{.Digest}}' "docker://${ref}")
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          short=${digest#sha256:}; short=${short:0:12}
+          echo "short=${short}" >> "$GITHUB_OUTPUT"
+          version=$(skopeo inspect --format '{{index .Labels "org.opencontainers.image.version"}}' "docker://${IMAGE}@${digest}" || true)
+          echo "Promoting ${ref} → ${TO}"
+          echo "  digest:  ${digest}"
+          echo "  version: ${version:-unknown}"
+          # The build must carry our signature before it goes anywhere
+          cosign verify --key cosign.pub "${IMAGE}@${digest}" > /dev/null
+          echo "  signature: ok"
+          if [[ ${TO} == stable ]]; then
+            if ! tested=$(skopeo inspect --format '{{.Digest}}' "docker://${IMAGE}:tested-${short}" 2>/dev/null) \
+               || [[ ${tested} != "${digest}" ]]; then
+              echo "::error::refused: ${digest} was never promoted to testing (no tag tested-${short})"
+              exit 1
+            fi
+            echo "  was testing: yes (tested-${short})"
+          fi
+
+      - name: Retag
+        if: ${{ !inputs.dry_run }}
+        env:
+          TO: ${{ inputs.to }}
+          DIGEST: ${{ steps.plan.outputs.digest }}
+          SHORT: ${{ steps.plan.outputs.short }}
+        run: |
+          set -euo pipefail
+          tags=("${TO}")
+          [[ ${TO} == testing ]] && tags+=("tested-${SHORT}")
+          [[ ${TO} == stable ]] && tags+=(latest)       # old installs follow stable
+          for t in "${tags[@]}"; do
+            skopeo copy --all --preserve-digests "docker://${IMAGE}@${DIGEST}" "docker://${IMAGE}:${t}"
+            got=$(skopeo inspect --format '{{.Digest}}' "docker://${IMAGE}:${t}")
+            [[ ${got} == "${DIGEST}" ]] || { echo "::error::${t} points to ${got}, not ${DIGEST}"; exit 1; }
+            cosign verify --key cosign.pub "${IMAGE}:${t}" > /dev/null
+            echo "${IMAGE}:${t} → ${DIGEST} (signature ok)"
+          done
+
+      - name: Dry run
+        if: ${{ inputs.dry_run }}
+        run: echo "Dry run – nothing was retagged."

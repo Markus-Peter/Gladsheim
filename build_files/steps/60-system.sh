@@ -87,8 +87,12 @@ EOF
 
 # --- Services ---------------------------------------------------------------
 # Flathub (unfiltered, full codecs) instead of Fedora's remote, plus the
-# spin's Flatpaks; runs at boot until it has succeeded for the current list
-systemctl enable gladsheim-flathub.service
+# spin's Flatpaks – from a timer 2 minutes after boot, not as part of the boot
+# (as a boot service it held the boot open while ~1 GB downloaded; boot test
+# 2026-12-11). It repeats every 6 hours until it has succeeded for the list.
+systemctl disable gladsheim-flathub.service 2>/dev/null || true
+systemctl enable gladsheim-flathub.timer
+[[ $(systemctl is-enabled gladsheim-flathub.service 2>&1 || true) != enabled ]]
 if [[ -f /usr/lib/systemd/system/flatpak-add-fedora-repos.service ]]; then
     systemctl mask flatpak-add-fedora-repos.service
 fi
@@ -147,18 +151,27 @@ bash "${CTX}/build_files/check-desktop.sh"
 # trademark guidelines allow "based on Fedora"). NAME and ID stay fedora:
 # dnf, bootc and the package repos rely on them. LOGO = the Yggdrasil icon.
 echo "os-release from the base image:"; cat /usr/lib/os-release
+# Version = Gladsheim's own (Fedora major + build date, from CI) plus the
+# milestone word until 1.0; VERSION_ID stays Fedora's "45" (dnf, repos).
+MILESTONE=alpha
+GVERSION=${IMAGE_VERSION:-dev}
 sed -i -E \
     -e "s/^VARIANT=.*/VARIANT=\"Gladsheim\"/" \
     -e "s/^VARIANT_ID=.*/VARIANT_ID=${IMAGE_NAME}/" \
-    -e 's/^PRETTY_NAME="Fedora Linux ([^ ]+) \([^)]*\)"/PRETTY_NAME="Gladsheim \1 (based on Fedora)"/' \
-    -e 's/^(VERSION="[^(]*)\([^)]*\)"/\1(Gladsheim)"/' \
+    -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Gladsheim ${GVERSION} ${MILESTONE} (based on Fedora)\"/" \
+    -e "s/^VERSION=.*/VERSION=\"${GVERSION} ${MILESTONE}\"/" \
+    -e '/^IMAGE_VERSION=/d' \
     -e 's/^LOGO=.*/LOGO=gladsheim-logo/' \
     -e 's#^HOME_URL=.*#HOME_URL="https://github.com/Markus-Peter/Gladsheim"#' \
     -e 's#^DOCUMENTATION_URL=.*#DOCUMENTATION_URL="https://github.com/Markus-Peter/Gladsheim"#' \
     -e 's#^BUG_REPORT_URL=.*#BUG_REPORT_URL="https://github.com/Markus-Peter/Gladsheim/issues"#' \
     /usr/lib/os-release
+echo "IMAGE_VERSION=\"${GVERSION}\"" >> /usr/lib/os-release
 cat /usr/lib/os-release
 grep -q '^PRETTY_NAME="Gladsheim .* (based on Fedora)"$' /usr/lib/os-release
+grep -qx "VERSION=\"${GVERSION} ${MILESTONE}\"" /usr/lib/os-release
+grep -qx "IMAGE_VERSION=\"${GVERSION}\"" /usr/lib/os-release
+grep -qx 'VERSION_ID=45' /usr/lib/os-release
 grep -q '^ID=fedora$' /usr/lib/os-release
 grep -q '^LOGO=gladsheim-logo$' /usr/lib/os-release
 test -f /usr/share/icons/hicolor/scalable/apps/gladsheim-logo.svg

@@ -173,6 +173,22 @@ install -d /usr/share/gladsheim
 printf '[Last]\nSession=%s\n' "${SESSION}" > /usr/share/gladsheim/sddm-state.conf
 echo 'C /var/lib/sddm/state.conf 0600 sddm sddm - /usr/share/gladsheim/sddm-state.conf' \
     > /usr/lib/tmpfiles.d/gladsheim-sddm.conf
+# --- No plasma-setup on installed systems --------------------------------------------
+# Fedora 45 enables KDE's first-run assistant (plasma-setup.service): it makes
+# SDDM log in as the user "plasma-setup" to create the first user. On systems
+# that already have users it only fails ("Autologin failed!" at every boot –
+# VM log and boot test, 2026-12-11). Off here; the ISO build will switch it on
+# again for the first boot (first user on first boot, docs/lessons-learned §7).
+if systemctl list-unit-files plasma-setup.service --no-legend 2>/dev/null | grep -q plasma-setup; then
+    systemctl disable plasma-setup.service
+    state=$(systemctl is-enabled plasma-setup.service 2>&1 || true)
+    [[ ${state} != enabled ]] || die "plasma-setup.service is still enabled"
+    echo "plasma-setup.service: ${state}"
+fi
+if grep -rqs -E '^\s*User=plasma-setup' /etc/sddm.conf /etc/sddm.conf.d /usr/lib/sddm/sddm.conf.d; then
+    die "an SDDM config still logs in as plasma-setup"
+fi
+
 bash "${CTX}/build_files/component.sh" sddm-theme "${THEME}"
 rm -rf "${SRC}" /tmp/sddm-test-runtime /tmp/sddm-test.log
 echo "Login theme 'gladsheim' activated"
