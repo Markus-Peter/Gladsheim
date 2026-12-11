@@ -334,4 +334,17 @@ before publishing.
   `gladsheim-clip-to-jdownloader` (KDE shell) listens to Klipper over D-Bus and
   sends copied links to JDownloader's Click'n'Load port 9666 (2026-12-11).
   **[to verify in the VM]**
+- **Boot test in CI** (`.github/workflows/boot-test.yml`, by hand): Gladsheim
+  has no SSH server running, so bcvk's `run-ssh` times out although the VM
+  boots. Instead a throw-away copy of the image gets a report service (timer,
+  3 min after boot) that writes into the journal and powers off;
+  `bcvk ephemeral run --log-dir=journal,…` brings the journal out. Use the
+  ubuntu-26.04 runner (the bootc setup action installs 26.04 packages; on
+  24.04 base-files failed). First result (2026-12-11): graphical.target after
+  ~43 s in the slow CI VM; `bootloader-update.service` fails there only (no
+  real disk); tuned + tuned-ppd ~22 s on the critical chain in VMs; ldconfig
+  5 s on the first boot after an update.
+- The F45 wallpaper has `images` and `images_dark`: Plasma shows the dark
+  picture with a dark colour scheme and the light one with a light scheme – the
+  desktop background changes with the theme's dark/light mode.
 
