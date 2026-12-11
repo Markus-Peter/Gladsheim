@@ -1,7 +1,8 @@
 name: Boot test
 
 # Boots a published Gladsheim image in a throw-away VM on the runner (bcvk,
-# no graphics card) and prints a report: boot time and what slowed it down,
+# no graphics card; a test copy of the image writes the report into its journal
+# and powers off) and prints a report: boot time and what slowed it down,
 # failed units, errors, Gladsheim's own services, the default wallpaper, SDDM
 # autologin. A second job compares the package lists of two image tags.
 # Does not build or change the image. Start it by hand: Actions → Boot test.
@@ -64,44 +65,49 @@ jobs:
       - name: Pull image
         run: podman pull "${IMAGE}:${{ inputs.tag }}"
 
-      - name: SSH server in the image? (bcvk logs in over SSH)
-        run: podman run --rm "${IMAGE}:${{ inputs.tag }}" sh -c 'rpm -q openssh-server; systemctl is-enabled sshd.service sshd-vsock.socket 2>&1 || true'
-
-      - name: Boot and report
+      - name: Add the report to a test copy of the image
+        # Gladsheim has no SSH server running (Kinoite default), so the VM
+        # writes its report into its own journal and powers off by itself.
+        # Only this throw-away copy gets the report service; the published
+        # image is not changed.
         run: |
           set -euo pipefail
-          cat > /tmp/report.sh <<'REPORT'
+          mkdir -p /tmp/ctx
+          cat > /tmp/ctx/report.sh <<'REPORT'
           echo "=== system"
           grep -E '^(PRETTY_NAME|VERSION)=' /etc/os-release
           uname -r
           echo "default target: $(systemctl get-default)"
           echo "=== boot time"
           systemd-analyze time 2>&1
+          echo "--- jobs still running (boot not finished if any)"
+          systemctl list-jobs --no-pager 2>&1 | head -20
           echo "--- slowest units"
           systemd-analyze blame --no-pager 2>&1 | head -25
           echo "--- critical chain to graphical.target"
           systemd-analyze critical-chain --no-pager graphical.target 2>&1 | head -30
           echo "=== Gladsheim services"
-          for u in display-manager sddm plasmalogin gladsheim-grub-sync gladsheim-flathub tccd \
+          for u in display-manager sddm plasmalogin gladsheim-grub-sync gladsheim-flathub tccd bootloader-update \
                    rpm-ostreed-automatic.timer NetworkManager-wait-online systemd-remount-fs; do
             echo "$u: $(systemctl is-enabled $u 2>&1) / $(systemctl is-active $u 2>&1)"
           done
+          echo "--- gladsheim-flathub log"
+          journalctl -b -u gladsheim-flathub --no-pager -o cat 2>&1 | tail -15
+          echo "--- bootloader-update log"
+          journalctl -b -u bootloader-update --no-pager -o cat 2>&1 | tail -6
           echo "--- user units enabled globally"
           systemctl --global is-enabled gladsheim-user-setup.service gladsheim-app-update.timer gladsheim-theme-apps.path 2>&1 | tr '\n' ' '; echo
           ls /usr/lib/systemd/user/plasma-workspace.target.wants/ 2>&1
+          echo "=== who is logged in (CI has no user of its own)"
+          loginctl list-sessions --no-pager 2>&1
+          getent passwd 967 plasma-setup sddm 2>&1
           echo "=== SDDM autologin / plasma-setup"
           rpm -q plasma-setup 2>&1
-          grep -rn -i -E 'plasma-setup|autologin|^User=|^Session=' /etc/sddm.conf /etc/sddm.conf.d /usr/lib/sddm/sddm.conf.d 2>&1 | head -20
+          grep -rn -i -E 'plasma-setup|autologin|^User=|^Session=|^Relogin' /etc/sddm.conf /etc/sddm.conf.d /usr/lib/sddm/sddm.conf.d 2>&1 | head -20
           systemctl list-unit-files 'plasma-setup*' --no-pager --no-legend 2>&1
-          getent passwd plasma-setup || echo "no user plasma-setup"
           echo "=== wallpaper"
-          ls -la /usr/share/wallpapers 2>&1
-          for f in /usr/share/plasma/look-and-feel/*/contents/defaults; do echo "== $f"; grep -A3 -i wallpaper "$f"; done
-          grep -rn -i 'image' /etc/xdg/plasma-org.kde.plasma.desktop-appletsrc 2>/dev/null | head
-          echo "=== files and apps"
-          rpm -q nautilus dolphin firefox ffmpeg 2>&1 | tr '\n' ' '; echo
-          grep -n inode/directory /etc/xdg/kde-mimeapps.list 2>&1
-          cat /etc/firefox/policies/policies.json 2>&1 | head -12
+          ls -la /usr/share/wallpapers/F45 /usr/share/wallpapers/F45/contents 2>&1 | head -30
+          cat /usr/share/wallpapers/F45/metadata.json 2>/dev/null | head -30
           echo "=== fstab and root mount (remount-fs)"
           grep -v '^#' /etc/fstab 2>&1
           findmnt -no SOURCE,FSTYPE,OPTIONS / 2>&1 | cut -c1-150
@@ -112,27 +118,48 @@ jobs:
           systemctl --failed --no-pager --no-legend
           echo "=== end"
           REPORT
-          b64=$(base64 -w0 /tmp/report.sh)
-          # Wait for the boot to settle before measuring
+          cat > /tmp/ctx/gladsheim-ci-report.service <<'UNIT'
+          [Unit]
+          Description=CI boot report
+          After=graphical.target multi-user.target
+          [Service]
+          Type=oneshot
+          # give the boot and the login screen time to settle, like a person would
+          ExecStartPre=/usr/bin/sleep 120
+          ExecStart=/usr/bin/bash /usr/libexec/gladsheim-ci-report.sh
+          ExecStartPost=-/usr/bin/systemctl --no-block poweroff
+          StandardOutput=journal
+          SyslogIdentifier=ci-report
+          TimeoutStartSec=600
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+          cat > /tmp/ctx/Containerfile <<EOF
+          FROM ${IMAGE}:${{ inputs.tag }}
+          COPY report.sh /usr/libexec/gladsheim-ci-report.sh
+          COPY gladsheim-ci-report.service /usr/lib/systemd/system/gladsheim-ci-report.service
+          RUN systemctl enable gladsheim-ci-report.service
+          EOF
+          podman build -t localhost/gladsheim-ci-test /tmp/ctx
+
+      - name: Boot and report
+        run: |
+          set -uo pipefail
           mkdir -p /tmp/vmlogs
-          out=$(bcvk ephemeral run-ssh --log-dir=journal,console=/tmp/vmlogs "${IMAGE}:${{ inputs.tag }}" -- \
-                "sleep 60; systemctl is-system-running --wait >/dev/null 2>&1; echo ${b64} | base64 -d | sudo bash 2>&1") || {
-            printf '%s\n' "${out:-}"
-            echo "--- VM console (last 120 lines)"
-            tail -120 /tmp/vmlogs/console.txt 2>/dev/null || true
-            echo "--- VM journal: errors and the last messages"
-            if [ -f /tmp/vmlogs/journal.json ]; then
-              jq -r 'select((.PRIORITY|tonumber? // 7) <= 3) | "\(.SYSLOG_IDENTIFIER // "?"): \(.MESSAGE)"' /tmp/vmlogs/journal.json 2>/dev/null | grep -v 'Failed to resolve group' | tail -60 || true
-              echo "--- last 60 messages"
-              jq -r '"\(.SYSLOG_IDENTIFIER // "?"): \(.MESSAGE)"' /tmp/vmlogs/journal.json 2>/dev/null | tail -60 || true
-            fi
-            echo "FAIL: could not boot or reach the VM" >&2
+          timeout 1200 bcvk ephemeral run --rm --memory 6G --vcpus 2 --output journal \
+            --log-dir=journal,console=/tmp/vmlogs localhost/gladsheim-ci-test > /tmp/vm-stdout.txt 2>&1
+          echo "bcvk exit: $?"
+          jq -r 'select(.SYSLOG_IDENTIFIER == "ci-report") | .MESSAGE' /tmp/vmlogs/journal.json > "${RUNNER_TEMP}/report.txt" 2>/dev/null || true
+          if [ -s "${RUNNER_TEMP}/report.txt" ]; then
+            cat "${RUNNER_TEMP}/report.txt"
+          else
+            echo "No report from the VM. Console (last 80 lines):"
+            tail -80 /tmp/vmlogs/console.txt 2>/dev/null
+            echo "--- journal errors"
+            jq -r 'select((.PRIORITY|tonumber? // 7) <= 3) | "\(.SYSLOG_IDENTIFIER // "?"): \(.MESSAGE)"' /tmp/vmlogs/journal.json 2>/dev/null | grep -v 'Failed to resolve group' | tail -60
             exit 1
-          }
-          printf '%s\n' "${out}"
-          echo "${out}" > "${RUNNER_TEMP}/report.txt"
-          # The VM has no graphics card: the login screen may fail here – reported, not fatal
-          failed=$(printf '%s\n' "${out}" | sed -n '/=== failed units:/,/=== end/p' | sed '1d;$d' | grep -v -E 'sddm|display-manager|plasmalogin' || true)
+          fi
+          failed=$(sed -n '/=== failed units:/,/=== end/p' "${RUNNER_TEMP}/report.txt" | sed '1d;$d' | grep -v -E 'sddm|display-manager|plasmalogin' || true)
           if [ -n "${failed}" ]; then
             echo "::warning::failed systemd units: ${failed}"
           fi
