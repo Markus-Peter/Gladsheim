@@ -64,6 +64,9 @@ jobs:
       - name: Pull image
         run: podman pull "${IMAGE}:${{ inputs.tag }}"
 
+      - name: SSH server in the image? (bcvk logs in over SSH)
+        run: podman run --rm "${IMAGE}:${{ inputs.tag }}" sh -c 'rpm -q openssh-server; systemctl is-enabled sshd.service sshd-vsock.socket 2>&1 || true'
+
       - name: Boot and report
         run: |
           set -euo pipefail
@@ -111,9 +114,18 @@ jobs:
           REPORT
           b64=$(base64 -w0 /tmp/report.sh)
           # Wait for the boot to settle before measuring
-          out=$(bcvk ephemeral run-ssh "${IMAGE}:${{ inputs.tag }}" -- \
+          mkdir -p /tmp/vmlogs
+          out=$(bcvk ephemeral run-ssh --log-dir=journal,console=/tmp/vmlogs "${IMAGE}:${{ inputs.tag }}" -- \
                 "sleep 60; systemctl is-system-running --wait >/dev/null 2>&1; echo ${b64} | base64 -d | sudo bash 2>&1") || {
             printf '%s\n' "${out:-}"
+            echo "--- VM console (last 120 lines)"
+            tail -120 /tmp/vmlogs/console.txt 2>/dev/null || true
+            echo "--- VM journal: errors and the last messages"
+            if [ -f /tmp/vmlogs/journal.json ]; then
+              jq -r 'select((.PRIORITY|tonumber? // 7) <= 3) | "\(.SYSLOG_IDENTIFIER // "?"): \(.MESSAGE)"' /tmp/vmlogs/journal.json 2>/dev/null | grep -v 'Failed to resolve group' | tail -60 || true
+              echo "--- last 60 messages"
+              jq -r '"\(.SYSLOG_IDENTIFIER // "?"): \(.MESSAGE)"' /tmp/vmlogs/journal.json 2>/dev/null | tail -60 || true
+            fi
             echo "FAIL: could not boot or reach the VM" >&2
             exit 1
           }
